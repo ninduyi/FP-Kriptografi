@@ -36,7 +36,9 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import font as tkfont, messagebox, ttk
+
+import customtkinter as ctk
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
@@ -1020,28 +1022,193 @@ def run_benchmark_data() -> Dict[str, Any]:
 # 5. ANTARMUKA DESKTOP GUI POP-UP & ANIMASI (TKINTER)
 # =============================================================================
 
+ctk.set_appearance_mode("dark")
+
+# ---- Palet: hitam / cerah / hijau / biru / kuning -------------------------------
 COLORS = {
-    "bg": "#0B1120",
-    "sidebar": "#111827",
-    "card": "#1E293B",
-    "card_alt": "#162033",
-    "border": "#334155",
-    "text": "#F8FAFC",
-    "muted": "#94A3B8",
-    "cyan": "#38BDF8",
-    "indigo": "#818CF8",
-    "green": "#10B981",
-    "amber": "#F59E0B",
-    "red": "#F43F5E",
-    "btn_hover": "#0284C7",
+    "bg": "#0B0F14",          # hitam (latar jendela)
+    "sidebar": "#0F151C",
+    "card": "#151D27",        # permukaan "kaca"
+    "card_alt": "#1B2531",    # kaca yang lebih terang
+    "border": "#2B3846",      # tepi kaca (highlight 1px)
+    "text": "#F4FFF6",        # cerah
+    "muted": "#8EA397",
+    "green": "#C0FF3E",       # hijau lime (aksen utama)
+    "blue": "#4361EE",        # biru
+    "amber": "#F1C40F",       # kuning
+    "red": "#FF5A6E",         # di luar palet: khusus status gagal / serangan
+    # alias nama lama -> kode halaman tidak perlu diubah
+    "cyan": "#C0FF3E",
+    "indigo": "#4361EE",
+    "btn_hover": "#A6E22E",
+    # tint gelap untuk badge / latar status
+    "tint_green": "#26340F",
+    "tint_blue": "#1A2556",
+    "tint_red": "#3A1620",
+    "tint_amber": "#3A2F08",
 }
 
+# ---- Font: SF Pro -> Plus Jakarta Sans -> Segoe UI (otomatis pilih yang terpasang)
+FONT_CANDIDATES = ("SF Pro Display", "SF Pro Text", "Plus Jakarta Sans", "PlusJakartaSans",
+                   "Segoe UI Variable Display", "Segoe UI")
+UI_FONT = FONT_CANDIDATES[-1]   # ditimpa otomatis saat EccPayApp dibuat
+MONO_FONT = "Consolas"          # tetap monospace untuk hex / ciphertext
 
-class CryptoProcessPopup(tk.Toplevel):
+
+def pick_ui_font(root: tk.Misc) -> str:
+    installed = set(tkfont.families(root))
+    return next((f for f in FONT_CANDIDATES if f in installed), FONT_CANDIDATES[-1])
+
+
+def _blend(c1: str, c2: str, t: float) -> str:
+    a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02X%02X%02X" % tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def _to_ctkfont(font: Any) -> Any:
+    """('Font', 9, 'bold') gaya tk -> CTkFont (px). CTkFont / None dikembalikan apa adanya."""
+    if font is None or isinstance(font, ctk.CTkFont):
+        return font
+    family, size, *style = font
+    return ctk.CTkFont(family=family, size=round(float(size) * 1.34), weight="bold" if "bold" in style else "normal")
+
+
+# ---- Widget pengganti (API mirip tk.Button / tk.Entry / ttk.Combobox) -------------
+class PillButton(ctk.CTkButton):
+    """Pengganti tk.Button berbentuk pill. Argumen gaya tk (bg, fg, padx, pady, relief...) tetap diterima."""
+
+    def __init__(self, master: Any, text: str = "", font: Any = None, bg: Optional[str] = None,
+                 fg: Optional[str] = None, activebackground: Optional[str] = None, padx: int = 16,
+                 pady: int = 7, command: Any = None, state: str = "normal", anchor: str = "center", **_ignored: Any) -> None:
+        bg = bg or COLORS["green"]
+        fnt = _to_ctkfont(font) or ctk.CTkFont(family=UI_FONT, size=13, weight="bold")
+        h = max(32, int(pady * 2 + 24))
+        ghost = bg in (COLORS["card"], COLORS["card_alt"], COLORS["sidebar"], COLORS["border"])
+        self._pad_w = padx * 2 + 16
+        self._fnt = fnt
+        super().__init__(
+            master, text=text, font=fnt, command=command, state=state, anchor=anchor,
+            fg_color=bg, text_color=fg or COLORS["bg"], text_color_disabled=COLORS["muted"],
+            hover_color=activebackground or _blend(bg, "#FFFFFF", 0.16),
+            corner_radius=h // 2, height=h, width=fnt.measure(text) + self._pad_w,
+            border_width=1 if ghost else 0, border_color=COLORS["border"],
+        )
+
+    def configure(self, require_redraw: bool = False, **kw: Any) -> None:
+        if "bg" in kw:
+            kw["fg_color"] = kw.pop("bg")
+        if "fg" in kw:
+            kw["text_color"] = kw.pop("fg")
+        if "activebackground" in kw:
+            kw["hover_color"] = kw.pop("activebackground")
+        elif isinstance(kw.get("fg_color"), str) and kw["fg_color"].startswith("#"):
+            kw["hover_color"] = _blend(kw["fg_color"], "#FFFFFF", 0.16)
+        if "text" in kw:
+            kw["width"] = self._fnt.measure(kw["text"]) + self._pad_w
+        for k in ("relief", "cursor", "padx", "pady", "activeforeground", "bd", "borderwidth"):
+            kw.pop(k, None)
+        super().configure(require_redraw=require_redraw, **kw)
+
+    config = configure   # tk.Button.config(...) tetap jalan
+
+
+class PillEntry(ctk.CTkEntry):
+    """Pengganti tk.Entry (kolom input berbentuk pill)."""
+
+    def __init__(self, master: Any, textvariable: Any = None, font: Any = None, width: int = 30, **_ignored: Any) -> None:
+        fnt = _to_ctkfont(font) or ctk.CTkFont(family=UI_FONT, size=14)
+        super().__init__(
+            master, textvariable=textvariable, font=fnt, width=fnt.measure("0") * width + 28, height=40,
+            corner_radius=20, fg_color=COLORS["card_alt"], border_color=COLORS["border"], border_width=1,
+            text_color=COLORS["text"],
+        )
+
+    def pack(self, **kw: Any) -> None:
+        kw.pop("ipady", None)
+        super().pack(**kw)
+
+    def grid(self, **kw: Any) -> None:
+        kw.pop("ipady", None)
+        kw.setdefault("pady", 3)
+        super().grid(**kw)
+
+
+class PillCombo(ctk.CTkComboBox):
+    """Pengganti combobox readonly (ttk)."""
+
+    def __init__(self, master: Any, textvariable: Any = None, values: Any = (), state: str = "readonly",
+                 width: int = 20, **_ignored: Any) -> None:
+        super().__init__(
+            master, variable=textvariable, values=list(values), state=state, width=width * 9 + 44, height=38,
+            corner_radius=19, font=ctk.CTkFont(family=UI_FONT, size=14), dropdown_font=ctk.CTkFont(family=UI_FONT, size=14),
+            fg_color=COLORS["card_alt"], border_color=COLORS["border"], border_width=1,
+            button_color=COLORS["border"], button_hover_color=COLORS["blue"], text_color=COLORS["text"],
+            dropdown_fg_color=COLORS["card_alt"], dropdown_hover_color=COLORS["blue"], dropdown_text_color=COLORS["text"],
+        )
+
+
+class PillTag(ctk.CTkLabel):
+    """Label pill (badge). .config(text=, fg=, bg=) gaya tk tetap bisa dipakai."""
+
+    def configure(self, require_redraw: bool = False, **kw: Any) -> None:
+        if "bg" in kw:
+            kw["fg_color"] = kw.pop("bg")
+        if "fg" in kw:
+            kw["text_color"] = kw.pop("fg")
+        super().configure(require_redraw=require_redraw, **kw)
+
+    config = configure
+
+
+class _CardBody(ctk.CTkFrame):
+    """Isi kartu kaca: pack/grid/place/destroy diteruskan ke bingkai luar (yang bulat)."""
+    _outer: Any = None
+    _dying = False
+
+    def pack(self, **kw: Any) -> None:
+        self._outer.pack(**kw)
+
+    def grid(self, **kw: Any) -> None:
+        self._outer.grid(**kw)
+
+    def place(self, **kw: Any) -> None:
+        self._outer.place(**kw)
+
+    def pack_forget(self) -> None:
+        self._outer.pack_forget()
+
+    def grid_forget(self) -> None:
+        self._outer.grid_forget()
+
+    def pack_propagate(self, flag: Any = None) -> Any:
+        return self._outer.pack_propagate(flag) if flag is not None else None
+
+    def destroy(self) -> None:
+        if self._outer is not None and not self._dying:
+            self._dying = True
+            self._outer.destroy()       # menghancurkan body juga (lewat cabang else di bawah)
+        else:
+            super().destroy()
+
+
+def GlassCard(master: Any, padx: int = 16, pady: int = 12, width: Optional[int] = None, fg: Optional[str] = None) -> _CardBody:
+    """Pengganti tk.Frame(bg=card, padx, pady, highlightthickness=1): kartu rounded bergaya kaca."""
+    outer = ctk.CTkFrame(master, corner_radius=26, fg_color=fg or COLORS["card"], border_width=1, border_color=COLORS["border"])
+    if width:
+        outer.configure(width=width)
+    body = _CardBody(outer, fg_color="transparent", corner_radius=0)
+    body._outer = outer
+    ctk.CTkFrame.pack(body, fill="both", expand=True, padx=padx + 6, pady=pady + 4)
+    return body
+
+
+class CryptoProcessPopup(ctk.CTkToplevel):
     """
-    Pop-up modal beranimasi yang menampilkan alur kriptografi step-by-step
-    (animasi paket data bergerak di atas Canvas + progress bar halus + log hasil).
+    Pop-up modal beranimasi (glass card): alur kriptografi step-by-step
+    (paket data bergerak di Canvas + progress pill + daftar langkah).
     """
+    CW = 612  # lebar canvas pipeline
 
     def __init__(
         self,
@@ -1052,18 +1219,17 @@ class CryptoProcessPopup(tk.Toplevel):
         steps: List[Tuple[str, Callable[[], str]]],
         on_complete: Optional[Callable[[], None]] = None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(parent, fg_color=COLORS["bg"])
         self.title(title)
-        self.configure(bg=COLORS["bg"])
         self.resizable(False, False)
         self.transient(parent)
-        self.grab_set()
 
-        w, h = 640, 440
+        w, h = 680, 560
         parent.update_idletasks()
         px = parent.winfo_rootx() + (parent.winfo_width() - w) // 2
         py = parent.winfo_rooty() + (parent.winfo_height() - h) // 2
         self.geometry(f"{w}x{h}+{max(40, px)}+{max(40, py)}")
+        self.after(150, self._grab)
 
         self.nodes = nodes
         self.steps = steps
@@ -1073,46 +1239,47 @@ class CryptoProcessPopup(tk.Toplevel):
         self.running = True
         self.failed = False
 
+        def glass(**kw: Any) -> ctk.CTkFrame:
+            return ctk.CTkFrame(self, corner_radius=26, fg_color=COLORS["card"], border_width=1, border_color=COLORS["border"], **kw)
+
         # Header
-        hdr = tk.Frame(self, bg=COLORS["card"], padx=18, pady=12)
-        hdr.pack(fill="x")
-        tk.Label(hdr, text=title, font=("Segoe UI", 13, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).pack(anchor="w")
-        tk.Label(hdr, text=subtitle, font=("Segoe UI", 9), fg=COLORS["muted"], bg=COLORS["card"]).pack(anchor="w")
+        hdr = glass()
+        hdr.pack(fill="x", padx=18, pady=(18, 10))
+        ctk.CTkLabel(hdr, text=title, font=ctk.CTkFont(UI_FONT, 19, "bold"), text_color=COLORS["green"]).pack(anchor="w", padx=22, pady=(14, 0))
+        ctk.CTkLabel(hdr, text=subtitle, font=ctk.CTkFont(UI_FONT, 12), text_color=COLORS["muted"]).pack(anchor="w", padx=22, pady=(0, 14))
 
-        # Animasi Canvas Pipeline
-        self.canvas = tk.Canvas(self, width=604, height=110, bg=COLORS["card_alt"], highlightthickness=1, highlightbackground=COLORS["border"])
-        self.canvas.pack(padx=18, pady=(14, 8))
+        # Pipeline animasi + progress pill
+        pipe = glass()
+        pipe.pack(fill="x", padx=18, pady=(0, 10))
+        self.canvas = tk.Canvas(pipe, width=self.CW, height=104, bg=COLORS["card"], highlightthickness=0)
+        self.canvas.pack(padx=14, pady=(10, 4))
+        self.progress = ctk.CTkProgressBar(pipe, height=10, corner_radius=5, fg_color=COLORS["border"], progress_color=COLORS["green"])
+        self.progress.set(0)
+        self.progress.pack(fill="x", padx=24, pady=(0, 14))
 
-        # Progress bar custom
-        self.prog_canvas = tk.Canvas(self, width=604, height=10, bg=COLORS["card"], highlightthickness=0)
-        self.prog_canvas.pack(padx=18, pady=(0, 10))
-        self.prog_fill = self.prog_canvas.create_rectangle(0, 0, 0, 10, fill=COLORS["cyan"], width=0)
-
-        # Daftar Step
-        list_frame = tk.Frame(self, bg=COLORS["bg"], padx=18)
-        list_frame.pack(fill="both", expand=True)
-
-        self.step_labels: List[Tuple[tk.Label, tk.Label, tk.Label]] = []
+        # Daftar langkah
+        list_frame = ctk.CTkFrame(self, fg_color="transparent")
+        list_frame.pack(fill="both", expand=True, padx=18)
+        self.step_labels: List[Tuple[ctk.CTkLabel, ctk.CTkLabel, ctk.CTkLabel]] = []
         for idx, (label_text, _) in enumerate(self.steps):
-            row = tk.Frame(list_frame, bg=COLORS["card"], padx=10, pady=6)
+            row = ctk.CTkFrame(list_frame, corner_radius=20, fg_color=COLORS["card_alt"])
             row.pack(fill="x", pady=3)
-            icon_lbl = tk.Label(row, text="○", font=("Segoe UI", 11, "bold"), fg=COLORS["muted"], bg=COLORS["card"], width=2)
-            icon_lbl.pack(side="left")
-            title_lbl = tk.Label(row, text=f"{idx + 1}. {label_text}", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"])
+            icon_lbl = ctk.CTkLabel(row, text="○", width=28, font=ctk.CTkFont(UI_FONT, 15, "bold"), text_color=COLORS["muted"])
+            icon_lbl.pack(side="left", padx=(12, 0), pady=8)
+            title_lbl = ctk.CTkLabel(row, text=f"{idx + 1}. {label_text}", font=ctk.CTkFont(UI_FONT, 12, "bold"), text_color=COLORS["text"])
             title_lbl.pack(side="left", padx=(4, 8))
-            detail_lbl = tk.Label(row, text="Menunggu...", font=("Consolas", 8), fg=COLORS["muted"], bg=COLORS["card"])
-            detail_lbl.pack(side="right")
+            detail_lbl = ctk.CTkLabel(row, text="Menunggu...", font=ctk.CTkFont(MONO_FONT, 11), text_color=COLORS["muted"])
+            detail_lbl.pack(side="right", padx=14)
             self.step_labels.append((icon_lbl, title_lbl, detail_lbl))
 
-        # Footer button
-        ftr = tk.Frame(self, bg=COLORS["bg"], padx=18, pady=12)
-        ftr.pack(fill="x")
-        self.status_lbl = tk.Label(ftr, text="Menjalankan operasi kriptografi ECC...", font=("Segoe UI", 9), fg=COLORS["amber"], bg=COLORS["bg"])
-        self.status_lbl.pack(side="left")
-        self.close_btn = tk.Button(
-            ftr, text="Tutup & Lanjutkan", font=("Segoe UI", 9, "bold"),
-            bg=COLORS["border"], fg=COLORS["muted"], state="disabled",
-            relief="flat", padx=16, pady=6, command=self._close,
+        # Footer
+        ftr = ctk.CTkFrame(self, fg_color="transparent")
+        ftr.pack(fill="x", padx=18, pady=14)
+        self.status_lbl = ctk.CTkLabel(ftr, text="Menjalankan operasi kriptografi ECC...", font=ctk.CTkFont(UI_FONT, 12), text_color=COLORS["amber"])
+        self.status_lbl.pack(side="left", padx=6)
+        self.close_btn = PillButton(
+            ftr, text="Tutup & Lanjutkan", font=(UI_FONT, 9, "bold"), bg=COLORS["border"], fg=COLORS["muted"],
+            state="disabled", padx=18, pady=6, command=self._close,
         )
         self.close_btn.pack(side="right")
 
@@ -1120,40 +1287,47 @@ class CryptoProcessPopup(tk.Toplevel):
         self.after(40, self._animate_canvas)
         self.after(280, self._run_next_step)
 
+    def _grab(self) -> None:
+        try:
+            self.grab_set()
+            self.focus_force()
+        except tk.TclError:
+            if self.winfo_exists():
+                self.after(100, self._grab)
+
     def _draw_pipeline(self) -> None:
-        self.canvas.delete("all")
+        cv = self.canvas
+        cv.delete("all")
         n = len(self.nodes)
-        xs = [65 + i * ((604 - 130) / max(1, n - 1)) for i in range(n)]
-        y = 55
+        xs = [64 + i * ((self.CW - 128) / max(1, n - 1)) for i in range(n)]
+        y = 46
 
         for i in range(n - 1):
             col = COLORS["green"] if i < self.current_step else COLORS["border"]
-            self.canvas.create_line(xs[i] + 28, y, xs[i + 1] - 28, y, fill=col, width=3)
+            cv.create_line(xs[i] + 28, y, xs[i + 1] - 28, y, fill=col, width=4, capstyle="round")
 
         if self.running and not self.failed and n > 1:
             seg = min(self.current_step, n - 2)
             x1, x2 = xs[seg] + 28, xs[seg + 1] - 28
             px = x1 + (x2 - x1) * self.packet_t
-            self.canvas.create_oval(px - 8, y - 8, px + 8, y + 8, fill=COLORS["cyan"], outline="#E0F2FE", width=2)
-            self.canvas.create_oval(px - 14, y - 14, px + 14, y + 14, outline=COLORS["cyan"], width=1)
+            cv.create_oval(px - 14, y - 14, px + 14, y + 14, outline=COLORS["blue"], width=2)
+            cv.create_oval(px - 7, y - 7, px + 7, y + 7, fill=COLORS["amber"], outline="")
 
         for i, name in enumerate(self.nodes):
             x = xs[i]
-            if self.failed and i == min(self.current_step, n - 1):
-                fill, outline = "#4C0519", COLORS["red"]
-            elif i < self.current_step or not self.running:
-                fill, outline = "#064E3B", COLORS["green"]
+            bad = self.failed and i == min(self.current_step, n - 1)
+            if bad:
+                fill, outline, fg = COLORS["tint_red"], COLORS["red"], COLORS["red"]
+            elif i < self.current_step or (not self.running and not self.failed):
+                fill, outline, fg = COLORS["green"], COLORS["green"], COLORS["bg"]
             elif i == self.current_step:
-                fill, outline = "#0C4A6E", COLORS["cyan"]
+                fill, outline, fg = COLORS["tint_blue"], COLORS["blue"], COLORS["text"]
             else:
-                fill, outline = COLORS["card"], COLORS["border"]
-
-            self.canvas.create_oval(x - 24, y - 24, x + 24, y + 24, fill=fill, outline=outline, width=2.5)
-            short = str(i + 1) if (i >= self.current_step and self.running) else "✓"
-            if self.failed and i == min(self.current_step, n - 1):
-                short = "✕"
-            self.canvas.create_text(x, y, text=short, fill=COLORS["text"], font=("Segoe UI", 10, "bold"))
-            self.canvas.create_text(x, y + 36, text=name, fill=COLORS["muted"], font=("Segoe UI", 8, "bold"))
+                fill, outline, fg = COLORS["card_alt"], COLORS["border"], COLORS["muted"]
+            cv.create_oval(x - 24, y - 24, x + 24, y + 24, fill=fill, outline=outline, width=2)
+            short = "✕" if bad else (str(i + 1) if (i >= self.current_step and self.running) else "✓")
+            cv.create_text(x, y, text=short, fill=fg, font=(UI_FONT, 11, "bold"))
+            cv.create_text(x, y + 40, text=name, fill=COLORS["muted"], font=(UI_FONT, 8, "bold"))
 
     def _animate_canvas(self) -> None:
         if not self.winfo_exists():
@@ -1168,36 +1342,34 @@ class CryptoProcessPopup(tk.Toplevel):
             return
         if self.current_step >= len(self.steps):
             self.running = False
-            self.prog_canvas.coords(self.prog_fill, 0, 0, 604, 10)
-            self.prog_canvas.itemconfig(self.prog_fill, fill=COLORS["green"])
+            self.progress.set(1)
             self._draw_pipeline()
-            self.status_lbl.config(text="Seluruh proses kriptografi berhasil diverifikasi!", fg=COLORS["green"])
-            self.close_btn.config(state="normal", bg=COLORS["green"], fg="#042F2E", cursor="hand2")
+            self.status_lbl.configure(text="Seluruh proses kriptografi berhasil diverifikasi!", text_color=COLORS["green"])
+            self.close_btn.configure(state="normal", bg=COLORS["green"], fg=COLORS["bg"])
             return
 
         icon_lbl, _, detail_lbl = self.step_labels[self.current_step]
-        icon_lbl.config(text="◉", fg=COLORS["cyan"])
-        detail_lbl.config(text="Memproses...", fg=COLORS["cyan"])
+        icon_lbl.configure(text="◉", text_color=COLORS["blue"])
+        detail_lbl.configure(text="Memproses...", text_color=COLORS["blue"])
         self.update_idletasks()
 
         _, fn = self.steps[self.current_step]
         try:
             summary = fn()
-            icon_lbl.config(text="✓", fg=COLORS["green"])
-            detail_lbl.config(text=summary[:46], fg=COLORS["green"])
+            icon_lbl.configure(text="✓", text_color=COLORS["green"])
+            detail_lbl.configure(text=summary[:46], text_color=COLORS["green"])
             self.current_step += 1
-            pct = self.current_step / max(1, len(self.steps))
-            self.prog_canvas.coords(self.prog_fill, 0, 0, int(604 * pct), 10)
+            self.progress.set(self.current_step / max(1, len(self.steps)))
             self.after(320, self._run_next_step)
         except Exception as exc:
             self.failed = True
             self.running = False
-            icon_lbl.config(text="✕", fg=COLORS["red"])
-            detail_lbl.config(text=str(exc)[:46], fg=COLORS["red"])
-            self.prog_canvas.itemconfig(self.prog_fill, fill=COLORS["red"])
+            icon_lbl.configure(text="✕", text_color=COLORS["red"])
+            detail_lbl.configure(text=str(exc)[:46], text_color=COLORS["red"])
+            self.progress.configure(progress_color=COLORS["red"])
             self._draw_pipeline()
-            self.status_lbl.config(text=f"Gagal: {str(exc)[:60]}", fg=COLORS["red"])
-            self.close_btn.config(state="normal", bg=COLORS["red"], fg=COLORS["text"], cursor="hand2")
+            self.status_lbl.configure(text=f"Gagal: {str(exc)[:60]}", text_color=COLORS["red"])
+            self.close_btn.configure(state="normal", bg=COLORS["red"], fg="#FFFFFF")
 
     def _close(self) -> None:
         cb = self.on_complete if not self.failed else None
@@ -1206,13 +1378,18 @@ class CryptoProcessPopup(tk.Toplevel):
             cb()
 
 
-class EccPayApp(tk.Tk):
+class EccPayApp(ctk.CTk):
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(fg_color=COLORS["bg"])
+        global UI_FONT
+        UI_FONT = pick_ui_font(self)
+
         self.title("ECC-Pay — Secure E-Payroll & Salary Claim System (NIST P-256)")
-        self.geometry("1220x760")
-        self.minsize(1100, 680)
-        self.configure(bg=COLORS["bg"])
+        sc = self._get_window_scaling()
+        w = min(1240, int(self.winfo_screenwidth() / sc) - 40)
+        h = min(780, int(self.winfo_screenheight() / sc) - 90)
+        self.geometry(f"{w}x{h}")
+        self.minsize(min(1100, w), min(660, h))
 
         self.db = InMemoryDatabase()
         self.keystore = RamKeyStore()
@@ -1233,74 +1410,40 @@ class EccPayApp(tk.Tk):
     def _configure_ttk_styles(self) -> None:
         style = ttk.Style(self)
         style.theme_use("clam")
+        edge = COLORS["card_alt"]
         style.configure(
-            "Dark.Treeview",
-            background=COLORS["card_alt"],
-            foreground=COLORS["text"],
-            fieldbackground=COLORS["card_alt"],
-            rowheight=26,
-            borderwidth=0,
-            font=("Consolas", 9),
+            "Dark.Treeview", background=edge, foreground=COLORS["text"], fieldbackground=edge,
+            rowheight=32, borderwidth=0, bordercolor=edge, lightcolor=edge, darkcolor=edge, font=(MONO_FONT, 9),
         )
         style.configure(
-            "Dark.Treeview.Heading",
-            background=COLORS["card"],
-            foreground=COLORS["cyan"],
-            relief="flat",
-            font=("Segoe UI", 9, "bold"),
+            "Dark.Treeview.Heading", background=COLORS["card"], foreground=COLORS["green"], relief="flat",
+            borderwidth=0, padding=(10, 8), font=(UI_FONT, 9, "bold"),
         )
-        style.map("Dark.Treeview", background=[("selected", "#0C4A6E")], foreground=[("selected", "#FFFFFF")])
-        style.configure("TCombobox", fieldbackground=COLORS["card_alt"], background=COLORS["card"], foreground=COLORS["text"])
+        style.map("Dark.Treeview", background=[("selected", COLORS["green"])], foreground=[("selected", COLORS["bg"])])
+        style.map("Dark.Treeview.Heading", background=[("active", COLORS["card_alt"])])
+        style.configure("Vertical.TScrollbar", background=COLORS["border"], troughcolor=COLORS["card"], borderwidth=0, arrowsize=12)
 
     def _build_layout(self) -> None:
-        header = tk.Frame(self, bg=COLORS["sidebar"], height=66, padx=16)
-        header.pack(fill="x", side="top")
-        header.pack_propagate(False)
+        shell = ctk.CTkFrame(self, fg_color="transparent")
+        shell.pack(fill="both", expand=True, padx=16, pady=16)
 
-        self.logo_canvas = tk.Canvas(header, width=48, height=44, bg=COLORS["sidebar"], highlightthickness=0)
-        self.logo_canvas.pack(side="left", pady=10)
-
-        title_box = tk.Frame(header, bg=COLORS["sidebar"])
-        title_box.pack(side="left", padx=10)
-        tk.Label(title_box, text="ECC-PAY", font=("Segoe UI", 16, "bold"), fg=COLORS["cyan"], bg=COLORS["sidebar"]).pack(anchor="w")
-        tk.Label(
-            title_box,
-            text="Secure E-Payroll & Salary Claim System  •  ECDSA + Ephemeral ECDH + ECC ElGamal (P-256)",
-            font=("Segoe UI", 8),
-            fg=COLORS["muted"],
-            bg=COLORS["sidebar"],
-        ).pack(anchor="w")
-
-        right_hdr = tk.Frame(header, bg=COLORS["sidebar"])
-        right_hdr.pack(side="right")
-
-        self.ram_pill = tk.Label(
-            right_hdr, text="RAM Keystore: 3 Users (0 Disk Files)",
-            font=("Consolas", 8, "bold"), fg=COLORS["green"], bg="#064E3B", padx=10, pady=5,
-        )
-        self.ram_pill.pack(side="left", padx=6)
-
-        tk.Label(
-            right_hdr, text="SQLite :memory:",
-            font=("Consolas", 8, "bold"), fg=COLORS["cyan"], bg="#0C4A6E", padx=10, pady=5,
-        ).pack(side="left", padx=6)
-
-        tk.Button(
-            right_hdr, text="↻ Reset Demo", font=("Segoe UI", 8, "bold"),
-            bg=COLORS["card"], fg=COLORS["amber"], activebackground=COLORS["border"],
-            relief="flat", padx=10, pady=5, cursor="hand2", command=self._reset_demo,
-        ).pack(side="left", padx=(6, 0))
-
-        body = tk.Frame(self, bg=COLORS["bg"])
-        body.pack(fill="both", expand=True)
-
-        sidebar = tk.Frame(body, bg=COLORS["sidebar"], width=230, padx=10, pady=14)
-        sidebar.pack(fill="y", side="left")
+        # ===== SIDEBAR: panel kaca melayang, sudut membulat =====
+        sidebar = ctk.CTkFrame(shell, width=256, corner_radius=32, fg_color=COLORS["sidebar"], border_width=1, border_color=COLORS["border"])
+        sidebar.pack(side="left", fill="y", padx=(0, 16))
         sidebar.pack_propagate(False)
 
-        tk.Label(sidebar, text="NAVIGASI SISTEM", font=("Segoe UI", 8, "bold"), fg=COLORS["muted"], bg=COLORS["sidebar"]).pack(anchor="w", padx=8, pady=(0, 8))
+        brand = ctk.CTkFrame(sidebar, fg_color="transparent")
+        brand.pack(fill="x", padx=20, pady=(22, 4))
+        self.logo_canvas = tk.Canvas(brand, width=48, height=44, bg=COLORS["sidebar"], highlightthickness=0)
+        self.logo_canvas.pack(side="left")
+        title_box = ctk.CTkFrame(brand, fg_color="transparent")
+        title_box.pack(side="left", padx=8)
+        ctk.CTkLabel(title_box, text="ECC-Pay", font=ctk.CTkFont(UI_FONT, 22, "bold"), text_color=COLORS["text"]).pack(anchor="w")
+        ctk.CTkLabel(title_box, text="NIST P-256 • E-Payroll", font=ctk.CTkFont(UI_FONT, 11), text_color=COLORS["muted"]).pack(anchor="w")
 
-        self.nav_buttons: Dict[str, tk.Button] = {}
+        ctk.CTkLabel(sidebar, text="NAVIGASI SISTEM", font=ctk.CTkFont(UI_FONT, 11, "bold"), text_color=COLORS["muted"]).pack(anchor="w", padx=28, pady=(20, 6))
+
+        self.nav_buttons: Dict[str, ctk.CTkButton] = {}
         nav_items = [
             ("dashboard", "📊  Dashboard & SQLite"),
             ("register", "🔑  Registrasi User"),
@@ -1312,26 +1455,52 @@ class EccPayApp(tk.Tk):
             ("benchmark", "⚡  Benchmark ECC vs RSA"),
         ]
         for key, label in nav_items:
-            btn = tk.Button(
-                sidebar, text=label, font=("Segoe UI", 9, "bold"), anchor="w",
-                bg=COLORS["sidebar"], fg=COLORS["text"], activebackground=COLORS["card"],
-                activeforeground=COLORS["cyan"], relief="flat", padx=12, pady=10,
-                cursor="hand2", command=lambda k=key: self._show_page(k),
+            btn = ctk.CTkButton(
+                sidebar, text=label, anchor="w", height=42, corner_radius=21, font=ctk.CTkFont(UI_FONT, 13, "bold"),
+                fg_color="transparent", text_color=COLORS["text"], hover_color=COLORS["card_alt"],
+                command=lambda k=key: self._show_page(k),
             )
-            btn.pack(fill="x", pady=2)
+            btn.pack(fill="x", padx=14, pady=2)
             self.nav_buttons[key] = btn
 
-        info_card = tk.Frame(sidebar, bg=COLORS["card_alt"], padx=10, pady=10, highlightbackground=COLORS["border"], highlightthickness=1)
-        info_card.pack(side="bottom", fill="x", pady=(10, 0))
-        tk.Label(info_card, text="Arsitektur Zero-Clutter", font=("Segoe UI", 8, "bold"), fg=COLORS["cyan"], bg=COLORS["card_alt"]).pack(anchor="w")
-        tk.Label(
-            info_card,
-            text="• 1 file Python tunggal\n• Private key hanya di RAM\n• Data demo siap langsung uji:\n  HR: hr_admin\n  Karyawan: andi, budi",
-            font=("Segoe UI", 8), fg=COLORS["muted"], bg=COLORS["card_alt"], justify="left",
-        ).pack(anchor="w", pady=(4, 0))
+        info_card = ctk.CTkFrame(sidebar, corner_radius=26, fg_color=COLORS["green"])
+        info_card.pack(side="bottom", fill="x", padx=14, pady=14)
+        ctk.CTkLabel(info_card, text="Arsitektur Zero-Clutter", font=ctk.CTkFont(UI_FONT, 13, "bold"), text_color=COLORS["bg"]).pack(anchor="w", padx=18, pady=(14, 2))
+        ctk.CTkLabel(
+            info_card, text="• 1 file Python tunggal\n• Private key hanya di RAM\n• Akun demo siap uji:\n   HR: hr_admin\n   Karyawan: andi, budi",
+            font=ctk.CTkFont(UI_FONT, 11), text_color=COLORS["bg"], justify="left",
+        ).pack(anchor="w", padx=18, pady=(0, 14))
 
-        self.content = tk.Frame(body, bg=COLORS["bg"], padx=18, pady=16)
-        self.content.pack(fill="both", expand=True, side="right")
+        # ===== KOLOM KANAN: top bar pill + konten =====
+        main = ctk.CTkFrame(shell, fg_color="transparent")
+        main.pack(side="left", fill="both", expand=True)
+
+        topbar = ctk.CTkFrame(main, height=64, corner_radius=32, fg_color=COLORS["card"], border_width=1, border_color=COLORS["border"])
+        topbar.pack(fill="x", pady=(0, 16))
+        topbar.pack_propagate(False)
+        ctk.CTkLabel(
+            topbar, text="Secure E-Payroll  •  P-256",
+            font=ctk.CTkFont(UI_FONT, 12), text_color=COLORS["muted"],
+        ).pack(side="left", padx=26)
+
+        right_hdr = ctk.CTkFrame(topbar, fg_color="transparent")
+        right_hdr.pack(side="right", padx=14)
+        self.ram_pill = PillTag(
+            right_hdr, text="RAM Keystore: 3 Users (0 Disk Files)", width=262, height=34, corner_radius=17,
+            font=ctk.CTkFont(MONO_FONT, 11, "bold"), text_color=COLORS["bg"], fg_color=COLORS["green"],
+        )
+        self.ram_pill.pack(side="left", padx=5)
+        PillTag(
+            right_hdr, text="SQLite :memory:", width=140, height=34, corner_radius=17,
+            font=ctk.CTkFont(MONO_FONT, 11, "bold"), text_color="#FFFFFF", fg_color=COLORS["blue"],
+        ).pack(side="left", padx=5)
+        PillButton(
+            right_hdr, text="↻ Reset Demo", font=(UI_FONT, 8, "bold"), bg=COLORS["card_alt"], fg=COLORS["amber"],
+            padx=10, pady=5, command=self._reset_demo,
+        ).pack(side="left", padx=(5, 0))
+
+        self.content = ctk.CTkFrame(main, fg_color="transparent")
+        self.content.pack(fill="both", expand=True, padx=4)
 
     def _animate_header_logo(self) -> None:
         if not self.winfo_exists():
@@ -1351,7 +1520,7 @@ class EccPayApp(tk.Tk):
             c.create_line(pts[i][0], 44 - pts[i][1], pts[i + 1][0], 44 - pts[i + 1][1], fill=COLORS["indigo"], width=2)
         idx = int((math.sin(self.header_phase) * 0.5 + 0.5) * (len(pts) - 1))
         px, py = pts[idx]
-        c.create_oval(px - 3.5, py - 3.5, px + 3.5, py + 3.5, fill=COLORS["green"], outline="#FFFFFF")
+        c.create_oval(px - 3.5, py - 3.5, px + 3.5, py + 3.5, fill=COLORS["amber"], outline="#FFFFFF")
         self.after(60, self._animate_header_logo)
 
     def _update_pills(self) -> None:
@@ -1386,9 +1555,9 @@ class EccPayApp(tk.Tk):
         self._update_pills()
         for k, btn in self.nav_buttons.items():
             if k == page_key:
-                btn.config(bg="#0C4A6E", fg=COLORS["cyan"])
+                btn.configure(fg_color=COLORS["green"], text_color=COLORS["bg"], hover_color=COLORS["green"])
             else:
-                btn.config(bg=COLORS["sidebar"], fg=COLORS["text"])
+                btn.configure(fg_color="transparent", text_color=COLORS["text"], hover_color=COLORS["card_alt"])
 
         pages = {
             "dashboard": self._render_dashboard,
@@ -1403,8 +1572,8 @@ class EccPayApp(tk.Tk):
         pages[page_key]()
 
     def _page_header(self, title: str, subtitle: str) -> None:
-        tk.Label(self.content, text=title, font=("Segoe UI", 16, "bold"), fg=COLORS["text"], bg=COLORS["bg"]).pack(anchor="w")
-        tk.Label(self.content, text=subtitle, font=("Segoe UI", 9), fg=COLORS["muted"], bg=COLORS["bg"]).pack(anchor="w", pady=(2, 12))
+        tk.Label(self.content, text=title, font=(UI_FONT, 20, "bold"), fg=COLORS["text"], bg=COLORS["bg"]).pack(anchor="w")
+        tk.Label(self.content, text=subtitle, font=(UI_FONT, 10), fg=COLORS["muted"], bg=COLORS["bg"], justify="left", wraplength=900).pack(anchor="w", pady=(2, 14))
 
     # -------------------------------------------------------------------------
     # PAGE 1: DASHBOARD & LIVE SQLITE INSPECTOR
@@ -1422,24 +1591,24 @@ class EccPayApp(tk.Tk):
         kpi_frame = tk.Frame(self.content, bg=COLORS["bg"])
         kpi_frame.pack(fill="x", pady=(0, 14))
         kpis = [
-            ("Total Pengguna", str(len(users)), "HR & Karyawan terdaftar", COLORS["cyan"]),
-            ("Slip Diterbitkan", str(len(payrolls)), "Terenkripsi ElGamal + ECDH", COLORS["indigo"]),
-            ("Gaji Diklaim", f"{claimed_cnt} / {len(payrolls)}", "Memiliki ECDSA Receipt sah", COLORS["green"]),
-            ("Kunci Privat di RAM", f"{self.keystore.count() * 2} Keys", "Key Separation (0 file disk)", COLORS["amber"]),
+            ("Total Pengguna", str(len(users)), "HR & Karyawan terdaftar", COLORS["green"], COLORS["bg"]),
+            ("Slip Diterbitkan", str(len(payrolls)), "Terenkripsi ElGamal + ECDH", COLORS["blue"], "#FFFFFF"),
+            ("Gaji Diklaim", f"{claimed_cnt} / {len(payrolls)}", "Memiliki ECDSA Receipt sah", COLORS["amber"], COLORS["bg"]),
+            ("Kunci Privat di RAM", f"{self.keystore.count() * 2} Keys", "Key Separation (0 file disk)", COLORS["text"], COLORS["bg"]),
         ]
-        for title, val, sub, col in kpis:
-            card = tk.Frame(kpi_frame, bg=COLORS["card"], padx=14, pady=12, highlightbackground=COLORS["border"], highlightthickness=1)
-            card.pack(side="left", fill="x", expand=True, padx=5)
-            tk.Label(card, text=title, font=("Segoe UI", 9), fg=COLORS["muted"], bg=COLORS["card"]).pack(anchor="w")
-            tk.Label(card, text=val, font=("Segoe UI", 20, "bold"), fg=col, bg=COLORS["card"]).pack(anchor="w", pady=2)
-            tk.Label(card, text=sub, font=("Segoe UI", 8), fg=COLORS["muted"], bg=COLORS["card"]).pack(anchor="w")
+        for title, val, sub, card_bg, fg in kpis:
+            card = ctk.CTkFrame(kpi_frame, corner_radius=28, fg_color=card_bg)
+            card.pack(side="left", fill="x", expand=True, padx=6)
+            ctk.CTkLabel(card, text=title, font=ctk.CTkFont(UI_FONT, 12, "bold"), text_color=fg).pack(anchor="w", padx=20, pady=(16, 0))
+            ctk.CTkLabel(card, text=val, font=ctk.CTkFont(UI_FONT, 30, "bold"), text_color=fg).pack(anchor="w", padx=20)
+            ctk.CTkLabel(card, text=sub, font=ctk.CTkFont(UI_FONT, 11), text_color=fg).pack(anchor="w", padx=20, pady=(0, 16))
 
-        insp_card = tk.Frame(self.content, bg=COLORS["card"], padx=14, pady=12, highlightbackground=COLORS["border"], highlightthickness=1)
+        insp_card = GlassCard(self.content, padx=14, pady=12)
         insp_card.pack(fill="both", expand=True)
 
         top_row = tk.Frame(insp_card, bg=COLORS["card"])
         top_row.pack(fill="x", pady=(0, 8))
-        tk.Label(top_row, text="Inspeksi Tabel SQLite (Ciphertext & Public Keys)", font=("Segoe UI", 11, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(side="left")
+        tk.Label(top_row, text="Inspeksi Tabel SQLite (Ciphertext & Public Keys)", font=(UI_FONT, 11, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(side="left")
 
         tree_container = tk.Frame(insp_card, bg=COLORS["card"])
         tree_container.pack(fill="both", expand=True)
@@ -1479,8 +1648,8 @@ class EccPayApp(tk.Tk):
             tree.pack(fill="both", expand=True)
 
         for tname, label in [("payrolls", "Tabel payrolls (Ciphertext)"), ("users", "Tabel users (Public Keys)"), ("claim_receipts", "Tabel claim_receipts")]:
-            tk.Button(
-                top_row, text=label, font=("Segoe UI", 8, "bold"),
+            PillButton(
+                top_row, text=label, font=(UI_FONT, 8, "bold"),
                 bg=COLORS["card_alt"], fg=COLORS["cyan"], relief="flat", padx=10, pady=4,
                 cursor="hand2", command=lambda t=tname: load_table(t),
             ).pack(side="right", padx=4)
@@ -1495,7 +1664,7 @@ class EccPayApp(tk.Tk):
             "Registrasi Pengguna & Generasi Kunci ECC (In-Memory)",
             "Membangkitkan 2 pasang kunci NIST P-256 terpisah (ECDSA & Enkripsi) langsung ke RAM Keystore.",
         )
-        card = tk.Frame(self.content, bg=COLORS["card"], padx=22, pady=20, highlightbackground=COLORS["border"], highlightthickness=1)
+        card = GlassCard(self.content, padx=22, pady=20)
         card.pack(fill="x")
 
         u_var = tk.StringVar()
@@ -1503,17 +1672,16 @@ class EccPayApp(tk.Tk):
         r_var = tk.StringVar(value="EMPLOYEE")
 
         for lbl, var in [("Username (tanpa spasi)", u_var), ("Nama Lengkap", n_var)]:
-            tk.Label(card, text=lbl, font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w", pady=(6, 2))
-            tk.Entry(card, textvariable=var, font=("Segoe UI", 10), bg=COLORS["card_alt"], fg=COLORS["text"], insertbackground=COLORS["cyan"], relief="flat", width=40).pack(anchor="w", ipady=6)
+            tk.Label(card, text=lbl, font=(UI_FONT, 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w", pady=(6, 2))
+            PillEntry(card, textvariable=var, font=(UI_FONT, 10), bg=COLORS["card_alt"], fg=COLORS["text"], insertbackground=COLORS["cyan"], relief="flat", width=40).pack(anchor="w", ipady=6)
 
-        tk.Label(card, text="Role Pengguna", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w", pady=(10, 4))
-        role_row = tk.Frame(card, bg=COLORS["card"])
-        role_row.pack(anchor="w")
-        for r in ("EMPLOYEE", "HR"):
-            tk.Radiobutton(
-                role_row, text=r, variable=r_var, value=r, font=("Segoe UI", 9, "bold"),
-                fg=COLORS["cyan"], bg=COLORS["card"], selectcolor=COLORS["card_alt"], activebackground=COLORS["card"],
-            ).pack(side="left", padx=(0, 16))
+        tk.Label(card, text="Role Pengguna", font=(UI_FONT, 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w", pady=(10, 4))
+        ctk.CTkSegmentedButton(
+            card, values=["EMPLOYEE", "HR"], variable=r_var, height=38, corner_radius=19,
+            font=ctk.CTkFont(UI_FONT, 12, "bold"), fg_color=COLORS["card_alt"], unselected_color=COLORS["card_alt"],
+            unselected_hover_color=COLORS["border"], selected_color=COLORS["blue"], selected_hover_color=COLORS["blue"],
+            text_color="#FFFFFF",
+        ).pack(anchor="w")
 
         def do_register() -> None:
             uname, fname, role = u_var.get().strip(), n_var.get().strip(), r_var.get()
@@ -1548,14 +1716,14 @@ class EccPayApp(tk.Tk):
                 on_complete=lambda: (u_var.set(""), n_var.set(""), self._update_pills(), self._show_page("register")),
             )
 
-        tk.Button(
-            card, text="🔑  Daftar & Bangkitkan Kunci ECC", font=("Segoe UI", 10, "bold"),
-            bg=COLORS["cyan"], fg="#082F49", relief="flat", padx=18, pady=9, cursor="hand2", command=do_register,
+        PillButton(
+            card, text="🔑  Daftar & Bangkitkan Kunci ECC", font=(UI_FONT, 10, "bold"),
+            bg=COLORS["cyan"], fg=COLORS["bg"], relief="flat", padx=18, pady=9, cursor="hand2", command=do_register,
         ).pack(anchor="w", pady=(16, 0))
 
-        list_card = tk.Frame(self.content, bg=COLORS["card"], padx=16, pady=12, highlightbackground=COLORS["border"], highlightthickness=1)
+        list_card = GlassCard(self.content, padx=16, pady=12)
         list_card.pack(fill="both", expand=True, pady=(14, 0))
-        tk.Label(list_card, text="Pengguna Aktif di Sesi Ini", font=("Segoe UI", 10, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w", pady=(0, 8))
+        tk.Label(list_card, text="Pengguna Aktif di Sesi Ini", font=(UI_FONT, 10, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w", pady=(0, 8))
         tree = ttk.Treeview(list_card, columns=("id", "u", "n", "r", "qx"), show="headings", style="Dark.Treeview")
         for c, h, w in [("id", "ID", 50), ("u", "Username", 130), ("n", "Nama Lengkap", 200), ("r", "Role", 100), ("qx", "Encryption PubKey Q.x (P-256)", 340)]:
             tree.heading(c, text=h)
@@ -1573,14 +1741,14 @@ class EccPayApp(tk.Tk):
             "Login tanpa password via Challenge-Response ECDSA, lalu terbitkan slip terenkripsi ElGamal + ECDH/AES-GCM.",
         )
 
-        auth_card = tk.Frame(self.content, bg=COLORS["card"], padx=16, pady=12, highlightbackground=COLORS["border"], highlightthickness=1)
+        auth_card = GlassCard(self.content, padx=16, pady=12)
         auth_card.pack(fill="x", pady=(0, 12))
 
         hrs = [u["username"] for u in self.db.list_users(role="HR")]
         hr_var = tk.StringVar(value=self.logged_hr or (hrs[0] if hrs else ""))
 
-        tk.Label(auth_card, text="Akun HR:", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(side="left")
-        ttk.Combobox(auth_card, textvariable=hr_var, values=hrs, state="readonly", width=18).pack(side="left", padx=8)
+        tk.Label(auth_card, text="Akun HR:", font=(UI_FONT, 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(side="left")
+        PillCombo(auth_card, textvariable=hr_var, values=hrs, state="readonly", width=18).pack(side="left", padx=8)
 
         def do_hr_login() -> None:
             uname = hr_var.get()
@@ -1617,19 +1785,19 @@ class EccPayApp(tk.Tk):
                 on_complete=lambda: self._show_page("hr"),
             )
 
-        tk.Button(
-            auth_card, text="🔓  Login ECDSA Tanpa Password", font=("Segoe UI", 9, "bold"),
-            bg=COLORS["cyan"], fg="#082F49", relief="flat", padx=14, pady=6, cursor="hand2", command=do_hr_login,
+        PillButton(
+            auth_card, text="🔓  Login ECDSA Tanpa Password", font=(UI_FONT, 9, "bold"),
+            bg=COLORS["cyan"], fg=COLORS["bg"], relief="flat", padx=14, pady=6, cursor="hand2", command=do_hr_login,
         ).pack(side="left", padx=6)
 
         status_txt = f"✓ Sesi HR Aktif: {self.logged_hr}" if self.logged_hr else "Belum login (klik tombol Login ECDSA)"
         status_col = COLORS["green"] if self.logged_hr else COLORS["amber"]
-        tk.Label(auth_card, text=status_txt, font=("Segoe UI", 9, "bold"), fg=status_col, bg=COLORS["card"]).pack(side="right")
+        tk.Label(auth_card, text=status_txt, font=(UI_FONT, 9, "bold"), fg=status_col, bg=COLORS["card"]).pack(side="right")
 
-        form_card = tk.Frame(self.content, bg=COLORS["card"], padx=20, pady=16, highlightbackground=COLORS["border"], highlightthickness=1)
+        form_card = GlassCard(self.content, padx=20, pady=16)
         form_card.pack(fill="both", expand=True)
 
-        tk.Label(form_card, text="Formulir Penerbitan Gaji Karyawan", font=("Segoe UI", 11, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
+        tk.Label(form_card, text="Formulir Penerbitan Gaji Karyawan", font=(UI_FONT, 11, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
 
         emps = [u["username"] for u in self.db.list_users(role="EMPLOYEE")]
         emp_var = tk.StringVar(value=emps[0] if emps else "")
@@ -1639,8 +1807,8 @@ class EccPayApp(tk.Tk):
         deduct_var = tk.StringVar(value="500000")
         bank_var = tk.StringVar(value="BCA-8890123456")
 
-        tk.Label(form_card, text="Karyawan Tujuan", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).grid(row=1, column=0, sticky="w", pady=6)
-        ttk.Combobox(form_card, textvariable=emp_var, values=emps, state="readonly", width=30).grid(row=1, column=1, sticky="w", padx=12)
+        tk.Label(form_card, text="Karyawan Tujuan", font=(UI_FONT, 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).grid(row=1, column=0, sticky="w", pady=6)
+        PillCombo(form_card, textvariable=emp_var, values=emps, state="readonly", width=30).grid(row=1, column=1, sticky="w", padx=12)
 
         fields = [
             ("Periode (YYYY-MM)", period_var),
@@ -1650,8 +1818,8 @@ class EccPayApp(tk.Tk):
             ("No. Rekening Tujuan", bank_var),
         ]
         for idx, (lbl, var) in enumerate(fields, start=2):
-            tk.Label(form_card, text=lbl, font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).grid(row=idx, column=0, sticky="w", pady=6)
-            tk.Entry(form_card, textvariable=var, font=("Consolas", 10), bg=COLORS["card_alt"], fg=COLORS["text"], insertbackground=COLORS["cyan"], relief="flat", width=33).grid(row=idx, column=1, sticky="w", padx=12, ipady=5)
+            tk.Label(form_card, text=lbl, font=(UI_FONT, 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).grid(row=idx, column=0, sticky="w", pady=6)
+            PillEntry(form_card, textvariable=var, font=("Consolas", 10), bg=COLORS["card_alt"], fg=COLORS["text"], insertbackground=COLORS["cyan"], relief="flat", width=33).grid(row=idx, column=1, sticky="w", padx=12, ipady=5)
 
         def do_issue() -> None:
             if not self.logged_hr:
@@ -1726,9 +1894,9 @@ class EccPayApp(tk.Tk):
                 on_complete=lambda: self._show_page("dashboard"),
             )
 
-        tk.Button(
-            form_card, text="🚀  Enkripsi, Tanda Tangani & Terbitkan Gaji", font=("Segoe UI", 10, "bold"),
-            bg=COLORS["green"], fg="#042F2E", relief="flat", padx=18, pady=10, cursor="hand2", command=do_issue,
+        PillButton(
+            form_card, text="🚀  Enkripsi, Tanda Tangani & Terbitkan Gaji", font=(UI_FONT, 10, "bold"),
+            bg=COLORS["green"], fg=COLORS["bg"], relief="flat", padx=18, pady=10, cursor="hand2", command=do_issue,
         ).grid(row=7, column=0, columnspan=2, sticky="w", pady=(16, 0))
 
     # -------------------------------------------------------------------------
@@ -1740,14 +1908,14 @@ class EccPayApp(tk.Tk):
             "Verifikasi tanda tangan HR, dekripsi nominal ElGamal & slip ECDH/AES-GCM, lalu tanda tangani struk klaim.",
         )
 
-        auth_card = tk.Frame(self.content, bg=COLORS["card"], padx=16, pady=12, highlightbackground=COLORS["border"], highlightthickness=1)
+        auth_card = GlassCard(self.content, padx=16, pady=12)
         auth_card.pack(fill="x", pady=(0, 12))
 
         emps = [u["username"] for u in self.db.list_users(role="EMPLOYEE")]
         emp_var = tk.StringVar(value=self.logged_emp or (emps[0] if emps else ""))
 
-        tk.Label(auth_card, text="Akun Karyawan:", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(side="left")
-        ttk.Combobox(auth_card, textvariable=emp_var, values=emps, state="readonly", width=18).pack(side="left", padx=8)
+        tk.Label(auth_card, text="Akun Karyawan:", font=(UI_FONT, 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(side="left")
+        PillCombo(auth_card, textvariable=emp_var, values=emps, state="readonly", width=18).pack(side="left", padx=8)
 
         def do_emp_login() -> None:
             uname = emp_var.get()
@@ -1784,20 +1952,20 @@ class EccPayApp(tk.Tk):
                 on_complete=lambda: self._show_page("employee"),
             )
 
-        tk.Button(
-            auth_card, text="🔓  Login ECDSA Tanpa Password", font=("Segoe UI", 9, "bold"),
-            bg=COLORS["cyan"], fg="#082F49", relief="flat", padx=14, pady=6, cursor="hand2", command=do_emp_login,
+        PillButton(
+            auth_card, text="🔓  Login ECDSA Tanpa Password", font=(UI_FONT, 9, "bold"),
+            bg=COLORS["cyan"], fg=COLORS["bg"], relief="flat", padx=14, pady=6, cursor="hand2", command=do_emp_login,
         ).pack(side="left", padx=6)
 
         status_txt = f"✓ Sesi Aktif: {self.logged_emp}" if self.logged_emp else "Belum login"
-        tk.Label(auth_card, text=status_txt, font=("Segoe UI", 9, "bold"), fg=COLORS["green"] if self.logged_emp else COLORS["amber"], bg=COLORS["card"]).pack(side="right")
+        tk.Label(auth_card, text=status_txt, font=(UI_FONT, 9, "bold"), fg=COLORS["green"] if self.logged_emp else COLORS["amber"], bg=COLORS["card"]).pack(side="right")
 
         split = tk.Frame(self.content, bg=COLORS["bg"])
         split.pack(fill="both", expand=True)
 
-        left = tk.Frame(split, bg=COLORS["card"], padx=14, pady=12, highlightbackground=COLORS["border"], highlightthickness=1)
+        left = GlassCard(split, padx=14, pady=12)
         left.pack(side="left", fill="both", expand=True, padx=(0, 8))
-        tk.Label(left, text="Daftar Slip Gaji Tersimpan", font=("Segoe UI", 10, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w", pady=(0, 8))
+        tk.Label(left, text="Daftar Slip Gaji Tersimpan", font=(UI_FONT, 10, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w", pady=(0, 8))
 
         tree = ttk.Treeview(left, columns=("id", "period", "status", "issued"), show="headings", style="Dark.Treeview")
         for c, h, w in [("id", "ID", 45), ("period", "Periode", 90), ("status", "Status", 90), ("issued", "Diterbitkan (UTC)", 160)]:
@@ -1805,14 +1973,14 @@ class EccPayApp(tk.Tk):
             tree.column(c, width=w)
         tree.pack(fill="both", expand=True)
 
-        right = tk.Frame(split, bg=COLORS["card"], padx=18, pady=14, highlightbackground=COLORS["border"], highlightthickness=1, width=420)
+        right = GlassCard(split, padx=18, pady=14, width=420)
         right.pack(side="right", fill="both", padx=(8, 0))
         right.pack_propagate(False)
 
         slip_box = tk.Frame(right, bg=COLORS["card"])
         slip_box.pack(fill="both", expand=True)
-        tk.Label(slip_box, text="Pratinjau Slip Gaji Terverifikasi", font=("Segoe UI", 11, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).pack(anchor="w")
-        tk.Label(slip_box, text="Pilih salah satu slip di kiri lalu klik\n'Verifikasi & Dekripsi Slip'.", font=("Segoe UI", 9), fg=COLORS["muted"], bg=COLORS["card"], justify="left").pack(anchor="w", pady=12)
+        tk.Label(slip_box, text="Pratinjau Slip Gaji Terverifikasi", font=(UI_FONT, 11, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).pack(anchor="w")
+        tk.Label(slip_box, text="Pilih salah satu slip di kiri lalu klik\n'Verifikasi & Dekripsi Slip'.", font=(UI_FONT, 9), fg=COLORS["muted"], bg=COLORS["card"], justify="left").pack(anchor="w", pady=12)
 
         if self.logged_emp:
             emp_obj = self.db.get_user_by_username(self.logged_emp)
@@ -1823,8 +1991,8 @@ class EccPayApp(tk.Tk):
             for w in slip_box.winfo_children():
                 w.destroy()
             slip = data["payslip"]
-            tk.Label(slip_box, text=f"SLIP GAJI — PERIODE {slip['period']}", font=("Segoe UI", 12, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).pack(anchor="w")
-            tk.Label(slip_box, text="✓ Tanda Tangan ECDSA HR: VALID", font=("Consolas", 9, "bold"), fg=COLORS["green"], bg="#064E3B", padx=8, pady=3).pack(anchor="w", pady=(6, 10))
+            tk.Label(slip_box, text=f"SLIP GAJI — PERIODE {slip['period']}", font=(UI_FONT, 12, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).pack(anchor="w")
+            tk.Label(slip_box, text="✓ Tanda Tangan ECDSA HR: VALID", font=("Consolas", 9, "bold"), fg=COLORS["green"], bg=COLORS["tint_green"], padx=8, pady=3).pack(anchor="w", pady=(6, 10))
 
             rows_info = [
                 ("Karyawan", slip["employee_name"]),
@@ -1839,7 +2007,7 @@ class EccPayApp(tk.Tk):
             for k, v in rows_info:
                 r = tk.Frame(slip_box, bg=COLORS["card_alt"], padx=10, pady=5)
                 r.pack(fill="x", pady=2)
-                tk.Label(r, text=k, font=("Segoe UI", 8), fg=COLORS["muted"], bg=COLORS["card_alt"]).pack(side="left")
+                tk.Label(r, text=k, font=(UI_FONT, 8), fg=COLORS["muted"], bg=COLORS["card_alt"]).pack(side="left")
                 col = COLORS["green"] if "COCOK" in v or v == "CLAIMED" else COLORS["text"]
                 tk.Label(r, text=v, font=("Consolas", 9, "bold"), fg=col, bg=COLORS["card_alt"]).pack(side="right")
 
@@ -1870,12 +2038,12 @@ class EccPayApp(tk.Tk):
                         on_complete=lambda: self._show_page("employee"),
                     )
 
-                tk.Button(
-                    slip_box, text="💰  Klaim / Ambil Gaji Sekarang", font=("Segoe UI", 10, "bold"),
-                    bg=COLORS["green"], fg="#042F2E", relief="flat", padx=14, pady=9, cursor="hand2", command=do_claim,
+                PillButton(
+                    slip_box, text="💰  Klaim / Ambil Gaji Sekarang", font=(UI_FONT, 10, "bold"),
+                    bg=COLORS["green"], fg=COLORS["bg"], relief="flat", padx=14, pady=9, cursor="hand2", command=do_claim,
                 ).pack(fill="x", pady=(14, 0))
             else:
-                tk.Label(slip_box, text="Gaji periode ini sudah diklaim (Anti-Double-Claim aktif).", font=("Segoe UI", 8, "italic"), fg=COLORS["amber"], bg=COLORS["card"]).pack(anchor="w", pady=(12, 0))
+                tk.Label(slip_box, text="Gaji periode ini sudah diklaim (Anti-Double-Claim aktif).", font=(UI_FONT, 8, "italic"), fg=COLORS["amber"], bg=COLORS["card"]).pack(anchor="w", pady=(12, 0))
 
         def open_selected_slip() -> None:
             if not self.logged_emp:
@@ -1918,8 +2086,8 @@ class EccPayApp(tk.Tk):
                 on_complete=lambda: render_decrypted_card(dec_holder["full"]),
             )
 
-        tk.Button(
-            left, text="🔍  Verifikasi & Dekripsi Slip Terpilih", font=("Segoe UI", 9, "bold"),
+        PillButton(
+            left, text="🔍  Verifikasi & Dekripsi Slip Terpilih", font=(UI_FONT, 9, "bold"),
             bg=COLORS["indigo"], fg="#FFFFFF", relief="flat", padx=14, pady=8, cursor="hand2", command=open_selected_slip,
         ).pack(fill="x", pady=(10, 0))
 
@@ -1931,12 +2099,12 @@ class EccPayApp(tk.Tk):
             "Audit Integritas & Non-Repudiation Bukti Pengambilan Gaji",
             "Memverifikasi dua tanda tangan digital sekaligus: Otorisasi HR dan Bukti Terima Karyawan.",
         )
-        card = tk.Frame(self.content, bg=COLORS["card"], padx=16, pady=14, highlightbackground=COLORS["border"], highlightthickness=1)
+        card = GlassCard(self.content, padx=16, pady=14)
         card.pack(fill="both", expand=True)
 
         receipts = self.service.audit_all_receipts()
         if not receipts:
-            tk.Label(card, text="Belum ada struk klaim gaji. Silakan klaim gaji terlebih dahulu di menu Portal Karyawan.", font=("Segoe UI", 10), fg=COLORS["amber"], bg=COLORS["card"]).pack(pady=30)
+            tk.Label(card, text="Belum ada struk klaim gaji. Silakan klaim gaji terlebih dahulu di menu Portal Karyawan.", font=(UI_FONT, 10), fg=COLORS["amber"], bg=COLORS["card"]).pack(pady=30)
             return
 
         tree = ttk.Treeview(card, columns=("rid", "pid", "emp", "per", "time", "hr_ok", "emp_ok", "sig"), show="headings", style="Dark.Treeview")
@@ -1966,26 +2134,26 @@ class EccPayApp(tk.Tk):
             "Plot 99 titik medan hingga E(F_97): y^2 = x^3 + 2x + 3 (mod 97) + Validasi Silang NIST P-256 & Koblitz.",
         )
 
-        ctrl = tk.Frame(self.content, bg=COLORS["card"], padx=14, pady=10, highlightbackground=COLORS["border"], highlightthickness=1)
+        ctrl = GlassCard(self.content, padx=14, pady=10)
         ctrl.pack(fill="x", pady=(0, 10))
 
         k_var = tk.IntVar(value=7)
-        tk.Label(ctrl, text="Skalar k:", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(side="left")
-        tk.Spinbox(ctrl, from_=2, to=25, textvariable=k_var, width=4, font=("Consolas", 10), bg=COLORS["card_alt"], fg=COLORS["cyan"], relief="flat").pack(side="left", padx=(6, 12))
+        tk.Label(ctrl, text="Skalar k:", font=(UI_FONT, 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(side="left")
+        tk.Spinbox(ctrl, from_=2, to=25, textvariable=k_var, width=4, font=("Consolas", 11), bg=COLORS["card_alt"], fg=COLORS["green"], relief="flat", bd=0, highlightthickness=1, highlightbackground=COLORS["border"], highlightcolor=COLORS["green"], buttonbackground=COLORS["border"], insertbackground=COLORS["green"]).pack(side="left", padx=(6, 12), ipady=5)
 
         split = tk.Frame(self.content, bg=COLORS["bg"])
         split.pack(fill="both", expand=True)
 
-        c_frame = tk.Frame(split, bg=COLORS["card"], padx=10, pady=10, highlightbackground=COLORS["border"], highlightthickness=1)
+        c_frame = GlassCard(split, padx=10, pady=10)
         c_frame.pack(side="left", fill="both", expand=True, padx=(0, 8))
-        canvas = tk.Canvas(c_frame, width=470, height=450, bg="#070D19", highlightthickness=0)
+        canvas = tk.Canvas(c_frame, width=470, height=450, bg=COLORS["bg"], highlightthickness=0)
         canvas.pack(fill="both", expand=True)
 
-        log_frame = tk.Frame(split, bg=COLORS["card"], padx=12, pady=10, highlightbackground=COLORS["border"], highlightthickness=1, width=400)
+        log_frame = GlassCard(split, padx=12, pady=10, width=400)
         log_frame.pack(side="right", fill="both", padx=(8, 0))
         log_frame.pack_propagate(False)
-        tk.Label(log_frame, text="Trace Perhitungan Matematika", font=("Segoe UI", 10, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).pack(anchor="w", pady=(0, 6))
-        log_txt = tk.Text(log_frame, bg=COLORS["card_alt"], fg=COLORS["text"], font=("Consolas", 8.5), relief="flat", wrap="word")
+        tk.Label(log_frame, text="Trace Perhitungan Matematika", font=(UI_FONT, 10, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).pack(anchor="w", pady=(0, 6))
+        log_txt = tk.Text(log_frame, bg=COLORS["card_alt"], fg=COLORS["text"], font=("Consolas", 9), relief="flat", wrap="word", bd=0, highlightthickness=0, padx=12, pady=10, insertbackground=COLORS["green"])
         log_txt.pack(fill="both", expand=True)
 
         all_pts = SMALL_CURVE.all_affine_points()
@@ -2101,13 +2269,13 @@ class EccPayApp(tk.Tk):
             log_write(f"Hasil Decode    : Rp {dec_amt:,}")
 
         btns = [
-            ("➕ Animasi P + Q", COLORS["amber"], "#451A03", run_add_anim),
+            ("➕ Animasi P + Q", COLORS["amber"], COLORS["tint_amber"], run_add_anim),
             ("✖️ Animasi 2P", COLORS["indigo"], "#FFFFFF", run_dbl_anim),
-            ("▶ Animasi k·G (Double-and-Add)", COLORS["green"], "#042F2E", run_scalar_anim),
-            ("✓ Validasi Silang P-256 & Koblitz", COLORS["cyan"], "#082F49", run_p256_cross_check),
+            ("▶ Animasi k·G (Double-and-Add)", COLORS["green"], COLORS["bg"], run_scalar_anim),
+            ("✓ Validasi Silang P-256 & Koblitz", COLORS["cyan"], COLORS["bg"], run_p256_cross_check),
         ]
         for text, bg, fg, cmd in btns:
-            tk.Button(ctrl, text=text, font=("Segoe UI", 8.5, "bold"), bg=bg, fg=fg, relief="flat", padx=11, pady=6, cursor="hand2", command=cmd).pack(side="left", padx=4)
+            PillButton(ctrl, text=text, font=(UI_FONT, 8.5, "bold"), bg=bg, fg=fg, relief="flat", padx=11, pady=6, cursor="hand2", command=cmd).pack(side="left", padx=4)
 
         self.after(80, draw_base_grid)
         log_write("Klik salah satu tombol di atas untuk memutar animasi titik kurva eliptik E(F_97) atau validasi silang NIST P-256.")
@@ -2123,12 +2291,12 @@ class EccPayApp(tk.Tk):
 
         top = tk.Frame(self.content, bg=COLORS["bg"])
         top.pack(fill="x", pady=(0, 10))
-        run_btn = tk.Button(
-            top, text="⚔️  Jalankan Simulasi 5 Serangan Otomatis", font=("Segoe UI", 10, "bold"),
+        run_btn = PillButton(
+            top, text="⚔️  Jalankan Simulasi 5 Serangan Otomatis", font=(UI_FONT, 10, "bold"),
             bg=COLORS["red"], fg="#FFFFFF", relief="flat", padx=18, pady=9, cursor="hand2",
         )
         run_btn.pack(side="left")
-        summary_lbl = tk.Label(top, text="Status: Siap menguji 5 vektor serangan pada sandbox terisolasi", font=("Segoe UI", 9, "bold"), fg=COLORS["muted"], bg=COLORS["bg"])
+        summary_lbl = tk.Label(top, text="Status: Siap menguji 5 vektor serangan pada sandbox terisolasi", font=(UI_FONT, 9, "bold"), fg=COLORS["muted"], bg=COLORS["bg"])
         summary_lbl.pack(side="left", padx=14)
 
         shield_canvas = tk.Canvas(self.content, height=84, bg=COLORS["card_alt"], highlightthickness=1, highlightbackground=COLORS["border"])
@@ -2146,14 +2314,14 @@ class EccPayApp(tk.Tk):
             ("5. Double-Claim Attack", "Percobaan mengklaim gaji pada periode yang sudah CLAIMED"),
         ]
         for t, desc in titles:
-            c = tk.Frame(cards_frame, bg=COLORS["card"], padx=14, pady=9, highlightbackground=COLORS["border"], highlightthickness=1)
+            c = GlassCard(cards_frame, padx=14, pady=9)
             c.pack(fill="x", pady=4)
             left = tk.Frame(c, bg=COLORS["card"])
             left.pack(side="left", fill="x", expand=True)
-            tk.Label(left, text=t, font=("Segoe UI", 10, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w")
-            d_lbl = tk.Label(left, text=desc, font=("Consolas", 8.5), fg=COLORS["muted"], bg=COLORS["card"])
+            tk.Label(left, text=t, font=(UI_FONT, 10, "bold"), fg=COLORS["text"], bg=COLORS["card"]).pack(anchor="w")
+            d_lbl = tk.Label(left, text=desc, font=("Consolas", 9), fg=COLORS["muted"], bg=COLORS["card"])
             d_lbl.pack(anchor="w")
-            badge = tk.Label(c, text="STANDBY", font=("Consolas", 9, "bold"), fg=COLORS["muted"], bg=COLORS["card_alt"], padx=12, pady=5, width=14)
+            badge = PillTag(c, text="STANDBY", width=132, height=30, corner_radius=15, font=ctk.CTkFont(MONO_FONT, 12, "bold"), text_color=COLORS["muted"], fg_color=COLORS["card_alt"])
             badge.pack(side="right")
             card_widgets.append({"frame": c, "detail": d_lbl, "badge": badge})
 
@@ -2161,23 +2329,23 @@ class EccPayApp(tk.Tk):
             shield_canvas.delete("all")
             w = max(700, shield_canvas.winfo_width() or 900)
             y = 42
-            shield_canvas.create_oval(40, y - 22, 84, y + 22, fill="#4C0519", outline=COLORS["red"], width=2)
+            shield_canvas.create_oval(40, y - 22, 84, y + 22, fill=COLORS["tint_red"], outline=COLORS["red"], width=2)
             shield_canvas.create_text(62, y, text="ATK", fill=COLORS["red"], font=("Consolas", 9, "bold"))
             sx = w * 0.55
             col_sh = COLORS["green"] if blocked_flash else COLORS["cyan"]
             shield_canvas.create_line(sx, 12, sx, 72, fill=col_sh, width=5)
             shield_canvas.create_text(sx, 10, text="ECC SHIELD", fill=col_sh, font=("Consolas", 8, "bold"))
             vx = w - 70
-            shield_canvas.create_oval(vx - 22, y - 22, vx + 22, y + 22, fill="#064E3B", outline=COLORS["green"], width=2)
+            shield_canvas.create_oval(vx - 22, y - 22, vx + 22, y + 22, fill=COLORS["tint_green"], outline=COLORS["green"], width=2)
             shield_canvas.create_text(vx, y, text="DB", fill=COLORS["green"], font=("Consolas", 9, "bold"))
             shield_canvas.create_line(86, y, sx - 6, y, fill=COLORS["border"], width=2, dash=(4, 4))
-            shield_canvas.create_line(sx + 6, y, vx - 24, y, fill="#064E3B", width=2)
+            shield_canvas.create_line(sx + 6, y, vx - 24, y, fill=COLORS["tint_green"], width=2)
             if packet_x > 0:
                 px = 86 + (sx - 98) * min(1.0, packet_x)
                 shield_canvas.create_oval(px - 7, y - 7, px + 7, y + 7, fill=COLORS["red"], outline="#FFE4E6", width=1.5)
                 if blocked_flash:
                     shield_canvas.create_oval(sx - 18, y - 18, sx + 18, y + 18, outline=COLORS["green"], width=2.5)
-            shield_canvas.create_text(w * 0.29, 72, text=label, fill=COLORS["amber"], font=("Consolas", 8.5, "bold"))
+            shield_canvas.create_text(w * 0.29, 72, text=label, fill=COLORS["amber"], font=("Consolas", 9, "bold"))
 
         self.after(60, lambda: draw_shield_scene(0.0))
 
@@ -2202,17 +2370,17 @@ class EccPayApp(tk.Tk):
                 res = sim_results[idx]
                 cw = card_widgets[idx]
                 if step_f == 0:
-                    cw["badge"].config(text="MENYERANG...", fg=COLORS["amber"], bg="#451A03")
+                    cw["badge"].config(text="MENYERANG...", fg=COLORS["amber"], bg=COLORS["tint_amber"])
 
                 if step_f <= 10:
                     draw_shield_scene(step_f / 10.0, blocked_flash=(step_f == 10), label=f"Serangan #{idx + 1}: {res['title']}")
                     self.attack_anim_job = self.after(45, lambda: animate_one(idx, step_f + 1))
                 else:
                     if res["blocked"]:
-                        cw["badge"].config(text="✓ TERBLOKIR", fg=COLORS["green"], bg="#064E3B")
+                        cw["badge"].config(text="✓ TERBLOKIR", fg=COLORS["green"], bg=COLORS["tint_green"])
                         cw["detail"].config(text=f"[{res['defense']}] -> {res['detail']}", fg=COLORS["text"])
                     else:
-                        cw["badge"].config(text="✕ LOLOS", fg=COLORS["red"], bg="#4C0519")
+                        cw["badge"].config(text="✕ LOLOS", fg=COLORS["red"], bg=COLORS["tint_red"])
                     self.attack_anim_job = self.after(300, lambda: animate_one(idx + 1, 0))
 
             animate_one(0, 0)
@@ -2230,17 +2398,17 @@ class EccPayApp(tk.Tk):
 
         top = tk.Frame(self.content, bg=COLORS["bg"])
         top.pack(fill="x", pady=(0, 10))
-        run_btn = tk.Button(
-            top, text="⚡  Jalankan Benchmark Live", font=("Segoe UI", 10, "bold"),
-            bg=COLORS["cyan"], fg="#082F49", relief="flat", padx=18, pady=9, cursor="hand2",
+        run_btn = PillButton(
+            top, text="⚡  Jalankan Benchmark Live", font=(UI_FONT, 10, "bold"),
+            bg=COLORS["cyan"], fg=COLORS["bg"], relief="flat", padx=18, pady=9, cursor="hand2",
         )
         run_btn.pack(side="left")
-        status_lbl = tk.Label(top, text="Klik tombol untuk mengukur performa langsung di CPU Anda.", font=("Segoe UI", 9), fg=COLORS["muted"], bg=COLORS["bg"])
+        status_lbl = tk.Label(top, text="Klik tombol untuk mengukur performa langsung di CPU Anda.", font=(UI_FONT, 9), fg=COLORS["muted"], bg=COLORS["bg"])
         status_lbl.pack(side="left", padx=14)
 
-        chart_card = tk.Frame(self.content, bg=COLORS["card"], padx=14, pady=12, highlightbackground=COLORS["border"], highlightthickness=1)
+        chart_card = GlassCard(self.content, padx=14, pady=12)
         chart_card.pack(fill="both", expand=True)
-        chart_canvas = tk.Canvas(chart_card, height=270, bg="#070D19", highlightthickness=0)
+        chart_canvas = tk.Canvas(chart_card, height=270, bg=COLORS["bg"], highlightthickness=0)
         chart_canvas.pack(fill="x", pady=(0, 10))
 
         tree = ttk.Treeview(chart_card, columns=("metric", "ecc", "rsa", "ratio"), show="headings", style="Dark.Treeview", height=8)
@@ -2254,11 +2422,11 @@ class EccPayApp(tk.Tk):
                 return
             chart_canvas.delete("all")
             w = max(720, chart_canvas.winfo_width() or 860)
-            chart_canvas.create_text(16, 18, text="Perbandingan Visual (Semakin Pendek = Semakin Efisien)", fill=COLORS["cyan"], font=("Segoe UI", 10, "bold"), anchor="w")
+            chart_canvas.create_text(16, 18, text="Perbandingan Visual (Semakin Pendek = Semakin Efisien)", fill=COLORS["cyan"], font=(UI_FONT, 10, "bold"), anchor="w")
             chart_canvas.create_rectangle(w - 260, 12, w - 246, 24, fill=COLORS["cyan"], width=0)
-            chart_canvas.create_text(w - 240, 18, text="ECC P-256", fill=COLORS["text"], font=("Segoe UI", 8), anchor="w")
+            chart_canvas.create_text(w - 240, 18, text="ECC P-256", fill=COLORS["text"], font=(UI_FONT, 8), anchor="w")
             chart_canvas.create_rectangle(w - 150, 12, w - 136, 24, fill=COLORS["amber"], width=0)
-            chart_canvas.create_text(w - 130, 18, text="RSA-3072", fill=COLORS["text"], font=("Segoe UI", 8), anchor="w")
+            chart_canvas.create_text(w - 130, 18, text="RSA-3072", fill=COLORS["text"], font=(UI_FONT, 8), anchor="w")
 
             groups = [
                 ("Public Key (Bytes)", data["ecc_pub_bytes"], data["rsa_pub_bytes"], "B"),
@@ -2272,7 +2440,7 @@ class EccPayApp(tk.Tk):
                 mx = max(v_ecc, v_rsa, 0.001)
                 w_ecc = max(6, (v_ecc / mx) * max_bar_w * progress)
                 w_rsa = max(6, (v_rsa / mx) * max_bar_w * progress)
-                chart_canvas.create_text(16, y + 14, text=label, fill=COLORS["text"], font=("Segoe UI", 9, "bold"), anchor="w")
+                chart_canvas.create_text(16, y + 14, text=label, fill=COLORS["text"], font=(UI_FONT, 9, "bold"), anchor="w")
 
                 chart_canvas.create_rectangle(180, y, 180 + w_ecc, y + 14, fill=COLORS["cyan"], width=0)
                 chart_canvas.create_text(186 + w_ecc, y + 7, text=f"{v_ecc:.2f} {unit}", fill=COLORS["cyan"], font=("Consolas", 8, "bold"), anchor="w")
@@ -2297,7 +2465,7 @@ class EccPayApp(tk.Tk):
                 w = max(720, chart_canvas.winfo_width() or 860)
                 cx, cy = w // 2, 130
                 chart_canvas.create_arc(cx - 28, cy - 28, cx + 28, cy + 28, start=angle[0], extent=240, style="arc", outline=COLORS["cyan"], width=4)
-                chart_canvas.create_text(cx, cy + 48, text="Menjalankan iterasi benchmark kriptografi...", fill=COLORS["muted"], font=("Segoe UI", 9))
+                chart_canvas.create_text(cx, cy + 48, text="Menjalankan iterasi benchmark kriptografi...", fill=COLORS["muted"], font=(UI_FONT, 9))
                 angle[0] = (angle[0] + 18) % 360
                 self.after(35, spin)
 
