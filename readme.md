@@ -96,14 +96,21 @@ Pengujian perbandingan **ECC NIST P-256 (256-bit)** vs **RSA-3072 (3072-bit)** p
 
 ### Prasyarat
 * Python 3.9+ (Tkinter dan SQLite sudah termasuk bawaan Python).
-* Library `cryptography`.
+* Library `cryptography`, `customtkinter`.
 
 ### Langkah Menjalankan
 ```bash
-# 1. Install dependency
-pip install cryptography
+# Buat .venv
+python -m venv .venv
 
-# 2. Jalankan aplikasi GUI ECC-Pay
+# Masuk .venv
+.\.venv\Scripts\Activate.ps1
+
+# Install dependency
+pip install cryptography
+pip install customtkinter
+
+# Run
 python ecc_pay_app.py
 ```
 
