@@ -1,131 +1,225 @@
-# ECC-Pay: Secure E-Payroll & Salary Claim System
+# LAPORAN PROYEK ECC-Pay
+## Secure E-Payroll & Salary Claim System Berbasis Elliptic Curve Cryptography
 
-> **Laporan Sementara & Dokumentasi Final Project — Mata Kuliah Kriptografi**  
-> **Topik:** Penerapan *Elliptic Curve Cryptography* (ECC) pada Sistem Penerbitan, Verifikasi, dan Klaim Gaji Karyawan  
-> **Arsitektur:** Single-File Python Desktop GUI (`ecc_pay_app.py`) dengan *In-Memory SQLite* & *RAM Keystore*
-
----
-
-## 1. Latar Belakang
-
-Proses distribusi slip gaji dan pengambilan gaji (*payroll*) merupakan transaksi finansial internal yang sangat sensitif. Sistem *e-payroll* konvensional masih rentan terhadap berbagai ancaman keamanan, antara lain:
-1. **Kebocoran Kredensial & *Replay Attack*:** Login berbasis password statis rentan terhadap *phishing*, *credential stuffing*, maupun penyadapan sesi.
-2. **Manipulasi Data Gaji (*Database Tampering*):** Administrator database atau penyerang yang memperoleh akses ke basis data dapat mengubah nominal gaji atau nomor rekening tujuan.
-3. **Kebocoran Kerahasiaan Slip Gaji:** Data rincian gaji, tunjangan, potongan, dan rekening yang disimpan dalam bentuk *plaintext* dapat dibaca oleh pihak tidak berwenang.
-4. **Klaim Ganda & Penyangkalan (*Double-Claim & Repudiation*):** Tanpa bukti kriptografis yang sah, karyawan dapat mengklaim gaji dua kali atau menyangkal telah menerima gaji pada periode tertentu.
-
-Untuk menyelesaikan seluruh permasalahan tersebut dalam satu sistem terpadu, **ECC-Pay** menerapkan tiga skema utama **Elliptic Curve Cryptography (ECC)** di atas kurva standar **NIST P-256 (`secp256r1`)**, dilengkapi modul aritmetika kurva eliptik *from scratch* dan visualisasi interaktif.
+**Mata Kuliah:** Kriptografi  
+**Nama Proyek:** ECC-Pay  
+**Bentuk Aplikasi:** Aplikasi desktop berbasis Python dengan antarmuka grafis  
+**Algoritma Utama:** Elliptic Curve Cryptography (ECC) pada kurva NIST P-256 (`secp256r1`)
 
 ---
 
-## 2. Skema ECC yang Digunakan
+## 1. Nama Anggota
 
-Seluruh operasi kriptografi menggunakan kurva **NIST P-256 (`secp256r1`)** di atas medan hingga prima $\mathbb{F}_p$ dengan persamaan Weierstrass pendek:
+| No. | Nama Lengkap | NIM |
+|:---:|---|---|
+| 1 | [Nama Anggota 1] | [NIM] |
 
-$$E(\mathbb{F}_p): y^2 \equiv x^3 + ax + b \pmod p$$
-
-dengan $p = 2^{256} - 2^{224} + 2^{192} + 2^{96} - 1$ (keamanan setara 128-bit simetris / RSA-3072). Setiap pengguna menerapkan prinsip ***Key Separation*** (dua pasang kunci terpisah: satu untuk tanda tangan digital, satu untuk enkripsi).
-
-| Tahap Proses Gaji | Skema ECC | Implementasi | Jaminan Keamanan |
-| :--- | :--- | :--- | :--- |
-| **Autentikasi Login (HR & Karyawan)** | **ECDSA-SHA256** (*Challenge-Response*) | `cryptography` (P-256) | Login tanpa password & anti-*replay attack* |
-| **Enkripsi Nominal Gaji** | **ECC ElGamal** + *Koblitz Encoding* | *From scratch* (P-256) | *Confidentiality* langsung di atas titik kurva |
-| **Enkripsi Slip Gaji JSON Lengkap** | **Ephemeral ECDH** + HKDF-SHA256 + AES-256-GCM | `cryptography` (P-256) | *Confidentiality*, *Authenticated Encryption*, *Forward Secrecy* |
-| **Otorisasi Slip oleh HR** | **ECDSA-SHA256** (*Digital Signature*) | `cryptography` (P-256) | *Integrity*, *Authenticity*, *Non-Repudiation* |
-| **Klaim Gaji & Struk Terima** | **ECDSA-SHA256** (*Signed Receipt*) | `cryptography` (P-256) | Anti-klaim ganda & *Non-Repudiation* |
-| **Visualizer Aritmetika Kurva** | *Point Add, Point Double, Double-and-Add* | *From scratch* ($E(\mathbb{F}_{97})$ & P-256) | Pembuktian transparansi matematika ECC |
-
-### Ringkasan Alur Matematika Inti
-1. **Aritmetika Titik (*From Scratch*):**
-   * *Point Addition* ($P + Q$): $\lambda = (y_2 - y_1)(x_2 - x_1)^{-1} \bmod p$
-   * *Point Doubling* ($2P$): $\lambda = (3x_1^2 + a)(2y_1)^{-1} \bmod p$
-   * Koordinat hasil: $x_3 = (\lambda^2 - x_1 - x_2) \bmod p$, $y_3 = (\lambda(x_1 - x_3) - y_1) \bmod p$
-   * *Scalar Multiplication* ($kP$): algoritma biner *Double-and-Add* dengan kompleksitas $O(\log_2 k)$.
-2. **ECC ElGamal + Koblitz Encoding (Nominal Gaji $m$):**
-   * *Encoding*: $m \mapsto P_m = (x, y) \in E(\mathbb{F}_p)$ dengan $x = m \cdot K + j$ ($K = 256$).
-   * *Enkripsi*: pilih $k \in [1, n-1]$, hitung $C_1 = kG$ dan $C_2 = P_m + kQ_{\text{emp}}$.
-   * *Dekripsi*: hitung $S = d_{\text{emp}}C_1$, pulihkan $P_m = C_2 + (-S)$, lalu $m = \lfloor x_{P_m} / K \rfloor$.
-3. **Ephemeral ECDH + AES-256-GCM (Slip JSON):**
-   * HR membangkitkan kunci *ephemeral* baru per slip $(k_{\text{eph}}, R = k_{\text{eph}}G)$, menghitung $Z = k_{\text{eph}}Q_{\text{emp}}$, menurunkan $K_{\text{AES}} = \text{HKDF-SHA256}(x_Z)$, dan mengenkripsi JSON slip dengan *Associated Data* (`employee_id|period`).
+*Tambahkan baris sesuai dengan jumlah anggota kelompok.*
 
 ---
 
-## 3. Desain Sistem & Arsitektur
+## 2. Latar Belakang
 
-Aplikasi dirancang dalam **1 file Python tunggal (`ecc_pay_app.py`)** agar ringkas, portabel, dan *zero-setup*:
-* **Antarmuka Desktop GUI Beranimasi (`Tkinter`):**
-  * **Pop-Up Animasi Proses Kriptografi (`CryptoProcessPopup`):** Memvisualisasikan perpindahan paket data antar-node dan progres *step-by-step* saat Registrasi, Login ECDSA, Penerbitan Gaji, Dekripsi Slip, dan Klaim Gaji.
-  * **Visualizer Kurva Eliptik:** Plot 99 titik $E(\mathbb{F}_{97}): y^2 \equiv x^3 + 2x + 3 \pmod{97}$ dengan animasi $P+Q$, $2P$, dan $k \cdot G$, ditambah validasi silang NIST P-256 *from-scratch* vs `cryptography`.
-  * **Live Encrypted SQLite Inspector:** Menampilkan isi tabel `payrolls`, `users`, dan `claim_receipts` secara langsung untuk membuktikan data tersimpan dalam bentuk *ciphertext*.
-* **RAM Keystore (`RamKeyStore`):** Seluruh *private key* hanya disimpan di memori (RAM) selama sesi berlangsung tanpa meninggalkan file `.pem` di disk.
-* **In-Memory SQLite (`:memory:`):** Menggunakan SQLite penuh dengan relasi *foreign key* dan *unique constraint* (`UNIQUE(employee_id, period)` pada tabel `payrolls` serta `UNIQUE(payroll_id)` pada tabel `claim_receipts`).
+Pengelolaan penggajian secara elektronik (*e-payroll*) melibatkan data yang bersifat sensitif, seperti identitas karyawan, rincian gaji, tunjangan, potongan, dan nomor rekening. Apabila data tersebut tidak dilindungi dengan baik, proses penerbitan dan penerimaan gaji dapat menghadapi sejumlah risiko keamanan.
 
----
+Permasalahan yang menjadi dasar pengembangan ECC-Pay meliputi:
 
-## 4. Analisis Keamanan & Hasil Simulasi Serangan
+1. **Kebocoran kredensial dan *replay attack*.** Autentikasi yang hanya mengandalkan kata sandi berisiko disalahgunakan melalui pencurian kredensial atau pengiriman ulang data autentikasi yang pernah digunakan.
+2. **Manipulasi data penggajian.** Pihak yang memperoleh akses ke basis data berpotensi mengubah nominal gaji, rincian penghasilan, atau informasi rekening penerima.
+3. **Kebocoran informasi slip gaji.** Penyimpanan rincian penggajian dalam bentuk teks biasa (*plaintext*) dapat membuka informasi pribadi dan finansial kepada pihak yang tidak berwenang.
+4. **Klaim gaji ganda dan penyangkalan transaksi.** Tanpa mekanisme pencatatan serta bukti kriptografis, sistem sulit memastikan bahwa klaim hanya dilakukan oleh karyawan yang berhak dan sulit membuktikan bahwa suatu klaim telah dilakukan.
 
-Sistem diuji menggunakan modul **Simulasi 5 Skenario Serangan Otomatis** pada sandbox terisolasi:
+Berdasarkan permasalahan tersebut, dikembangkan **ECC-Pay**, yaitu prototipe sistem penerbitan, verifikasi, dan klaim gaji yang menerapkan beberapa skema kriptografi berbasis ECC pada kurva NIST P-256. Sistem ini menggunakan ECDSA untuk autentikasi dan tanda tangan digital, ECC ElGamal untuk melindungi nominal gaji, serta ECDH yang dipadukan dengan HKDF-SHA256 dan AES-256-GCM untuk mengenkripsi keseluruhan data slip gaji.
 
-| No | Skenario Serangan | Vektor Serangan | Mekanisme Pertahanan ECC | Status |
-| :-: | :--- | :--- | :--- | :-: |
-| 1 | **Database Tampering** | Mengubah koordinat `elgamal_c2_x` (+1) langsung via SQL `UPDATE` | Verifikasi tanda tangan digital **ECDSA-SHA256 HR** | **TERBLOKIR** |
-| 2 | **HR Signature Forgery** | Menandatangani slip menggunakan *private key* P-256 palsu | Verifikasi menggunakan *Public Key* ECDSA HR terdaftar | **TERBLOKIR** |
-| 3 | **Unauthorized Decryption** | Karyawan `budi` mencoba mendekripsi slip milik `andi` | **Ephemeral ECDH + AES-GCM** (`InvalidTag`) & **ECC ElGamal** (output acak) | **TERBLOKIR** |
-| 4 | **Login Replay Attack** | Mengirim ulang *signature challenge* login yang sudah pernah sah | *Single-use Nonce* (`used = 1` & batas TTL) di `auth_challenges` | **TERBLOKIR** |
-| 5 | **Double-Claim Attack** | Mengklaim ulang slip pada periode yang sudah berstatus `CLAIMED` | *Status guard*, *UNIQUE constraint* DB, & *ECDSA Signed Receipt* | **TERBLOKIR** |
+Tujuan pengembangan ECC-Pay adalah membangun prototipe yang dapat menjaga kerahasiaan data penggajian, memverifikasi keaslian slip, membatasi klaim hanya kepada karyawan yang berhak, mencegah penggunaan ulang proses autentikasi, serta menyediakan bukti klaim yang dapat diverifikasi secara kriptografis.
 
 ---
 
-## 5. Hasil Pengujian & Benchmark Performa
+## 3. Desain Sistem
 
-Pengujian perbandingan **ECC NIST P-256 (256-bit)** vs **RSA-3072 (3072-bit)** pada tingkat keamanan setara **128-bit** menunjukkan efisiensi signifikan ECC:
+### 3.1. Arsitektur Sistem
 
-| Metrik Pengujian | ECC NIST P-256 | RSA-3072 | Keunggulan ECC |
-| :--- | :---: | :---: | :---: |
-| **Ukuran Kunci (128-bit equiv.)** | 256 bit | 3072 bit | **12,0x lebih ringkas** |
-| **Ukuran Public Key (DER)** | 91 Byte | 422 Byte | **4,6x lebih kecil** |
-| **Ukuran Signature** | ~71 Byte | 384 Byte | **5,4x lebih kecil** |
-| **Key Generation** | ~0,07 ms | ~402,16 ms | **>5.000x lebih cepat** |
-| **Digital Signature (Sign)** | ~0,08 ms | ~5,43 ms | **~68x lebih cepat** |
+ECC-Pay dibangun sebagai aplikasi desktop dalam satu berkas Python, yaitu `ecc_pay_app.py`. Sistem terdiri atas beberapa komponen utama berikut.
 
-*(Catatan: Angka latensi dapat sedikit bervariasi sesuai spesifikasi CPU; gunakan menu **Benchmark ECC vs RSA** di dalam aplikasi untuk merekam angka terbaru pada perangkat pengujian).*
+| Komponen | Fungsi |
+|---|---|
+| **Desktop GUI** | Menyediakan halaman dashboard, registrasi pengguna, portal HR, portal karyawan, audit struk klaim, visualisasi matematika ECC, simulasi serangan, dan benchmark. Antarmuka dibuat menggunakan Tkinter dan CustomTkinter. |
+| **Payroll Service** | Menangani proses registrasi, autentikasi, penerbitan slip gaji, verifikasi, dekripsi, klaim, dan audit. |
+| **RAM Keystore** | Menyimpan *private key* pengguna selama aplikasi berjalan. Setiap pengguna memiliki pasangan kunci ECDSA dan pasangan kunci enkripsi yang terpisah (*key separation*). |
+| **In-Memory SQLite** | Menyimpan data pengguna, *challenge* autentikasi, data slip gaji terenkripsi, dan struk klaim selama sesi aplikasi berlangsung. |
+| **Modul Kriptografi ECC** | Menjalankan ECDSA, ECC ElGamal, ECDH, HKDF-SHA256, AES-256-GCM, serta operasi matematika kurva eliptik. |
 
----
+Basis data menggunakan empat tabel utama, yaitu `users`, `auth_challenges`, `payrolls`, dan `claim_receipts`. Relasi antartabel dilindungi dengan *foreign key*. Sistem juga menerapkan batasan unik pada kombinasi karyawan dan periode gaji (`UNIQUE(employee_id, period)`) serta pada identitas slip dalam tabel struk klaim (`UNIQUE(payroll_id)`).
 
-## 6. Cara Instalasi & Menjalankan
+### 3.2. Skema Kriptografi
 
-### Prasyarat
-* Python 3.9+ (Tkinter dan SQLite sudah termasuk bawaan Python).
-* Library `cryptography`, `customtkinter`.
+Seluruh skema ECC utama menggunakan kurva **NIST P-256 (`secp256r1`)**. Sistem menerapkan pemisahan pasangan kunci agar kunci untuk tanda tangan digital tidak digunakan untuk fungsi enkripsi.
 
-### Langkah Menjalankan
-```bash
-# Buat .venv
-python -m venv .venv
+| Proses | Algoritma | Penerapan dalam Sistem |
+|---|---|---|
+| Autentikasi HR dan karyawan | ECDSA-SHA256 | Pengguna membuktikan kepemilikan kunci melalui mekanisme *challenge-response* berbasis *nonce*. |
+| Enkripsi nominal gaji | ECC ElGamal dan Koblitz Encoding | Nominal gaji dikodekan menjadi titik pada kurva, kemudian dienkripsi menggunakan kunci publik karyawan. |
+| Enkripsi slip gaji lengkap | Ephemeral ECDH, HKDF-SHA256, AES-256-GCM | Kunci bersama diturunkan menggunakan HKDF-SHA256, kemudian digunakan untuk mengenkripsi data slip berformat JSON. |
+| Verifikasi penerbitan slip | ECDSA-SHA256 | HR menandatangani data payroll terenkripsi agar perubahan data dapat terdeteksi dan sumber penerbitnya dapat diverifikasi. |
+| Bukti klaim gaji | ECDSA-SHA256 | Karyawan menandatangani data struk klaim sebagai bukti kriptografis atas proses klaim. |
+| Visualisasi matematika ECC | Point Addition, Point Doubling, Scalar Multiplication | Operasi kurva eliptik diperlihatkan melalui implementasi matematika mandiri, termasuk kurva kecil \(E(\mathbb{F}_{97})\). |
 
-# Masuk .venv
-.\.venv\Scripts\Activate.ps1
+### 3.3. Alur Kerja Sistem
 
-# Install dependency
-pip install cryptography
-pip install customtkinter
+Proses sistem dimulai dari registrasi pengguna. Ketika pengguna didaftarkan sebagai HR atau karyawan, aplikasi membangkitkan dua pasangan kunci P-256, yaitu pasangan kunci ECDSA dan pasangan kunci enkripsi. *Private key* disimpan di RAM Keystore, sedangkan *public key* disimpan pada basis data SQLite.
 
-# Run
-python ecc_pay_app.py
+Setelah registrasi, proses penggajian berjalan melalui tahapan berikut.
+
+1. **Autentikasi HR.** Sistem membuat *nonce* acak sebagai *challenge*. HR menandatangani *challenge* menggunakan ECDSA-SHA256. Sistem memverifikasi tanda tangan, masa berlaku *nonce*, dan status penggunaannya. *Nonce* yang telah digunakan tidak dapat dipakai kembali.
+2. **Penerbitan slip gaji.** HR memasukkan gaji pokok, tunjangan, potongan, periode, dan rekening karyawan. Sistem menghitung gaji bersih dengan rumus gaji pokok ditambah tunjangan dikurangi potongan.
+3. **Enkripsi data penggajian.** Nominal gaji dienkripsi menggunakan ECC ElGamal. Rincian slip gaji dalam format JSON dienkripsi menggunakan Ephemeral ECDH, HKDF-SHA256, dan AES-256-GCM.
+4. **Penandatanganan oleh HR.** Data payroll yang telah dienkripsi disusun dalam format kanonis, kemudian ditandatangani menggunakan kunci privat ECDSA milik HR.
+5. **Penyimpanan data.** Sistem menyimpan ciphertext, informasi kunci publik ephemeral, *nonce* enkripsi, tanda tangan HR, dan status slip ke basis data SQLite.
+6. **Verifikasi dan dekripsi oleh karyawan.** Karyawan melakukan autentikasi, memilih slip miliknya, lalu sistem memverifikasi tanda tangan HR. Setelah tanda tangan valid, sistem mendekripsi nominal dengan ElGamal dan rincian slip dengan AES-256-GCM. Nominal hasil dekripsi dibandingkan dengan nilai `net_salary` pada data JSON.
+7. **Klaim dan audit.** Jika slip valid, karyawan dapat melakukan klaim. Sistem memeriksa kepemilikan slip dan statusnya, membuat struk yang ditandatangani dengan ECDSA milik karyawan, kemudian mengubah status slip menjadi `CLAIMED`. Struk dapat diperiksa kembali melalui fitur audit.
+
+### 3.4. Diagram Alur Sistem
+
+```mermaid
+flowchart TD
+    Start(["Mulai"]) --> A["Registrasi User (HR / Karyawan)"]
+    A --> B["Generate 2 Pasangan Kunci P-256\n(ECDSA & Enkripsi)"]
+    B --> C[("Simpan Private Key\ndi RAM Keystore")]
+    B --> D[("Simpan Public Key & Profil\ndi SQLite")]
+
+    C --> E["HR Meminta Login\n(Sistem Buat Nonce)"]
+    D --> E
+    E --> F["HR Tanda Tangani Challenge\ndengan ECDSA-SHA256"]
+    F --> G{"Signature Valid &\nNonce Belum Dipakai?"}
+    G -- "Tidak" --> X1(["Login Ditolak"])
+    G -- "Ya" --> H["HR Input Data Gaji &\nHitung Gaji Bersih"]
+
+    H --> I["Enkripsi Nominal\n(ECC ElGamal + Koblitz)"]
+    H --> J["Enkripsi Slip JSON\n(ECDH + HKDF + AES-256-GCM)"]
+    I --> K["HR Tanda Tangani Paket Payroll\ndengan ECDSA-SHA256"]
+    J --> K
+    K --> L[("Simpan Ciphertext & Signature\nStatus: ISSUED")]
+
+    L --> M["Karyawan Login ECDSA &\nPilih Slip Gaji"]
+    M --> N{"Tanda Tangan HR\nValid?"}
+    N -- "Tidak" --> X2(["Dekripsi Ditolak\n(Data Dimanipulasi)"])
+    N -- "Ya" --> O["Dekripsi Nominal (ElGamal) &\nDekripsi Slip (AES-256-GCM)"]
+    O --> P{"Nominal ElGamal ==\nnet_salary JSON?"}
+    P -- "Tidak" --> X3(["Proses Ditolak\n(Data Tidak Konsisten)"])
+    P -- "Ya" --> Q{"Status Masih ISSUED &\nMilik Karyawan?"}
+    Q -- "Tidak" --> X4(["Klaim Ditolak\n(Anti-Double-Claim)"])
+    Q -- "Ya" --> R["Buat Struk & Tanda Tangani\ndengan ECDSA Karyawan"]
+    R --> S[("Simpan Struk & Ubah Status\nMenjadi CLAIMED")]
+    S --> T["Audit Verifikasi Tanda Tangan\nHR & Karyawan"]
+    T --> End(["Selesai"])
 ```
 
-### Akun Demo Bawaan (Auto-Seeded di RAM)
-Saat aplikasi pertama kali dibuka, data demo langsung tersedia otomatis:
-* **HR:** `hr_admin` (Rina Kusuma)
-* **Karyawan:** `andi` (Andi Pratama) & `budi` (Budi Santoso)
-* **Slip Gaji Siap Uji:** Periode `2026-12` untuk `andi` dan `budi` (berstatus `ISSUED`).
+---
+
+## 4. Analisis Keamanan
+
+Analisis keamanan dilakukan dengan melihat mekanisme perlindungan yang diterapkan pada setiap tahapan sistem serta hasil simulasi serangan yang tersedia di dalam aplikasi.
+
+### 4.1. Mekanisme Perlindungan
+
+| Aspek Keamanan | Mekanisme yang Digunakan | Analisis |
+|---|---|---|
+| **Kerahasiaan data** | ECC ElGamal serta Ephemeral ECDH, HKDF-SHA256, dan AES-256-GCM | Nominal gaji dan rincian slip tidak disimpan sebagai data terbuka. AES-GCM juga memverifikasi keaslian ciphertext melalui *authentication tag*. |
+| **Integritas data** | Tanda tangan digital ECDSA-SHA256 dan AES-GCM | Perubahan terhadap data payroll menyebabkan verifikasi tanda tangan HR gagal. Perubahan ciphertext slip juga dapat terdeteksi ketika proses dekripsi AES-GCM dilakukan. |
+| **Autentikasi** | ECDSA *challenge-response* | Pengguna harus menghasilkan tanda tangan yang sesuai dengan *nonce* yang diterbitkan sistem. |
+| **Pencegahan replay attack** | *Single-use nonce* dan batas waktu 120 detik | *Nonce* yang telah digunakan ditandai pada basis data sehingga pengiriman ulang *challenge* yang sama ditolak. |
+| **Pembatasan hak akses** | Pemeriksaan role dan kepemilikan slip | Penerbitan gaji dibatasi untuk pengguna dengan role HR, sedangkan klaim dibatasi untuk karyawan yang memiliki slip tersebut. |
+| **Pencegahan klaim ganda** | Pemeriksaan status, *unique constraint*, dan struk bertanda tangan | Slip yang telah berstatus `CLAIMED` tidak dapat diklaim kembali. Basis data juga membatasi satu struk untuk satu payroll. |
+| **Bukti transaksi** | ECDSA *signed receipt* dan fitur audit | Tanda tangan karyawan pada struk dapat diverifikasi kembali bersama tanda tangan HR pada data payroll. |
+
+### 4.2. Hasil Analisis terhadap Potensi Serangan
+
+1. **Database tampering.** Sistem menguji perubahan koordinat ciphertext ElGamal secara langsung melalui perintah SQL. Perubahan tersebut membuat tanda tangan ECDSA HR tidak valid sehingga proses dekripsi ditolak.
+2. **HR signature forgery.** Sistem menguji penggunaan kunci privat palsu untuk menandatangani data payroll. Verifikasi dengan *public key* HR yang terdaftar menolak tanda tangan tersebut.
+3. **Unauthorized decryption.** Karyawan lain mencoba mendekripsi slip yang bukan miliknya. Proses AES-GCM gagal melalui kesalahan `InvalidTag`, sedangkan hasil dekripsi ElGamal tidak sama dengan nominal gaji yang sebenarnya.
+4. **Login replay attack.** Sistem menerima autentikasi pertama dengan *nonce* yang valid, tetapi menolak penggunaan kembali *nonce* yang sama.
+5. **Double-claim attack.** Klaim pertama menghasilkan struk dan mengubah status slip menjadi `CLAIMED`. Klaim berikutnya ditolak oleh pemeriksaan status.
+
+### 4.3. Batasan Keamanan Sistem
+
+Meskipun mekanisme kriptografi telah diterapkan, ECC-Pay masih merupakan prototipe akademik dan belum dapat dianggap sebagai sistem penggajian siap produksi. Beberapa batasan yang perlu diperhatikan adalah:
+
+- **Pengelolaan kunci masih berada dalam satu proses aplikasi.** Pada implementasi saat ini, aplikasi mengambil *private key* dari RAM Keystore untuk menandatangani *challenge*. Dengan demikian, mekanisme tersebut mendemonstrasikan proses ECDSA, tetapi belum membuktikan autentikasi pengguna melalui perangkat atau layanan penandatangan eksternal yang terpisah.
+- **Penyimpanan kunci di RAM memiliki risiko tersendiri.** Penyimpanan ini menghindari terbentuknya berkas *private key* di disk, tetapi tidak melindungi kunci dari kompromi proses aplikasi, akses memori, atau perangkat yang telah dikuasai penyerang.
+- **Basis data bersifat sementara.** SQLite menggunakan mode `:memory:`, sehingga data pengguna, payroll, dan struk klaim akan hilang ketika aplikasi ditutup atau sesi basis data direset. Karena itu, sistem belum menyediakan arsip audit permanen.
+- **Sebagian operasi ECC dibuat sendiri menggunakan Python.** Implementasi ECC ElGamal dan aritmetika titik ditujukan untuk demonstrasi akademik. Kode tersebut belum melalui audit keamanan dan tidak dapat diasumsikan memiliki karakteristik *constant-time* seperti implementasi kriptografi produksi yang telah diaudit.
+- **Jaminan *forward secrecy* perlu dibatasi.** Penggunaan kunci ECDH ephemeral untuk setiap slip mengurangi penggunaan ulang kunci sementara. Namun, karena kunci privat penerima bersifat jangka panjang, implementasi ini belum memberikan jaminan *forward secrecy* penuh dalam pengertian kriptografi yang ketat.
+- **Pengujian belum mencakup seluruh ancaman.** Lima simulasi serangan hanya menguji skenario yang telah diprogram. Pengujian tersebut belum menggantikan *penetration testing*, pengujian serangan terhadap memori, analisis *side-channel*, pengujian jaringan, maupun pengujian beban dan konkurensi.
+- **Klaim bukan transfer dana melalui bank.** Fungsi klaim pada prototipe ini mencatat status klaim dan menghasilkan struk digital. Sistem belum terintegrasi dengan layanan perbankan untuk mengeksekusi transfer uang secara nyata.
+
+Dengan demikian, mekanisme ECC-Pay menunjukkan penerapan prinsip kerahasiaan, integritas, autentikasi, dan pencatatan bukti klaim pada tingkat prototipe. Penggunaan pada lingkungan produksi masih memerlukan penguatan pengelolaan kunci, penyimpanan permanen, kontrol akses, dan pengujian keamanan yang lebih luas.
 
 ---
 
-## 7. Alur Singkat Demo Aplikasi (Untuk Video ≤ 5 Menit)
+## 5. Hasil Pengujian
 
-1. **Dashboard & SQLite Inspector (0:00 – 0:45):** Tunjukkan statistik RAM Keystore dan tabel `payrolls` yang berisi *ciphertext* ElGamal, AES-GCM, dan *signature* HR.
-2. **Portal HR (0:45 – 1:30):** Login sebagai `hr_admin` tanpa password (pop-up animasi ECDSA) dan terbitkan 1 slip gaji baru.
-3. **Portal Karyawan & Audit (1:30 – 2:45):** Login sebagai `andi`, verifikasi & dekripsi slip (ElGamal + ECDH/AES-GCM), lakukan klaim gaji, lalu cek bukti *non-repudiation* di menu **Audit Struk Klaim**.
-4. **Demo Matematika ECC (2:45 – 3:30):** Putar animasi *Point Addition*, *Point Doubling*, *Scalar Multiplication* $k \cdot G$ di $E(\mathbb{F}_{97})$, dan jalankan validasi silang NIST P-256.
-5. **Simulasi 5 Serangan & Benchmark (3:30 – 4:45):** Jalankan animasi 5 serangan (5/5 terblokir) dan grafik batang perbandingan ECC P-256 vs RSA-3072.
+### 5.1. Pengujian Fungsional
+
+Pengujian terhadap modul inti dilakukan untuk memastikan rangkaian proses penggajian dapat berjalan sesuai rancangan.
+
+| No. | Skenario Pengujian | Hasil yang Diperoleh | Status |
+|:---:|---|---|:---:|
+| 1 | Registrasi HR dan karyawan | Sistem berhasil membuat akun dan membangkitkan pasangan kunci ECDSA serta kunci enkripsi P-256. | **Berhasil** |
+| 2 | Penerbitan slip gaji | Data uji gaji pokok Rp10.000.000, tunjangan Rp2.500.000, dan potongan Rp500.000 menghasilkan gaji bersih Rp12.000.000. | **Berhasil** |
+| 3 | Verifikasi tanda tangan HR | Tanda tangan digital HR dinyatakan valid sebelum data slip diproses lebih lanjut. | **Berhasil** |
+| 4 | Dekripsi nominal dan slip | Hasil dekripsi ElGamal dan nilai `net_salary` pada slip JSON sama-sama menunjukkan Rp12.000.000. | **Berhasil** |
+| 5 | Klaim gaji | Sistem berhasil membuat struk klaim dan mengubah status payroll menjadi `CLAIMED`. | **Berhasil** |
+| 6 | Audit struk klaim | Tanda tangan HR dan tanda tangan karyawan pada struk berhasil diverifikasi. | **Berhasil** |
+| 7 | Visualisasi matematika ECC | Kurva \(E(\mathbb{F}_{97})\) menghasilkan 99 titik affine dan perkalian skalar P-256 sesuai dengan hasil pembanding dari pustaka `cryptography`. | **Berhasil** |
+
+### 5.2. Pengujian Simulasi Serangan
+
+Pengujian keamanan menjalankan lima skenario serangan pada basis data dan RAM Keystore yang terisolasi.
+
+| No. | Skenario Serangan | Mekanisme Pertahanan | Hasil |
+|:---:|---|---|:---:|
+| 1 | Database Tampering | Verifikasi tanda tangan ECDSA-SHA256 HR | **Terblokir** |
+| 2 | HR Signature Forgery | Verifikasi tanda tangan dengan *public key* HR terdaftar | **Terblokir** |
+| 3 | Unauthorized Decryption | Ephemeral ECDH, AES-256-GCM, dan ECC ElGamal | **Terblokir** |
+| 4 | Login Replay Attack | *Single-use nonce* dan pemeriksaan masa berlaku | **Terblokir** |
+| 5 | Double-Claim Attack | Pemeriksaan status `CLAIMED` dan *unique constraint* | **Terblokir** |
+
+**Ringkasan:** kelima skenario serangan yang diprogram berhasil diblokir (5 dari 5 skenario). Hasil ini menunjukkan bahwa mekanisme pertahanan bekerja terhadap skenario uji yang telah ditentukan, bukan bukti bahwa sistem kebal terhadap seluruh jenis serangan.
+
+### 5.3. Pengujian Performa ECC dan RSA
+
+Benchmark membandingkan ECC NIST P-256 dengan RSA-3072. Kedua ukuran kunci tersebut lazim digunakan sebagai pasangan pembanding dengan tingkat keamanan teoretis yang kurang lebih setara, yaitu sekitar 128-bit.
+
+| Metrik | ECC NIST P-256 | RSA-3072 |
+|---|---:|---:|
+| Ukuran kunci | 256 bit | 3.072 bit |
+| Ukuran *public key* DER | 91 byte | 422 byte |
+| Ukuran tanda tangan | 71 byte | 384 byte |
+| Rata-rata *key generation* | 0,019 ms | 290,404 ms |
+| Rata-rata proses *signing* | 0,062 ms | 1,107 ms |
+| Rata-rata proses *verification* | 0,105 ms | 0,062 ms |
+
+Pengukuran tambahan pada proses enkripsi ECC-Pay menghasilkan rata-rata berikut:
+
+| Proses | Rata-rata Waktu |
+|---|---:|
+| Ephemeral ECDH + AES-256-GCM (enkripsi) | 0,153 ms |
+| Ephemeral ECDH + AES-256-GCM (dekripsi) | 0,127 ms |
+| ECC ElGamal + Koblitz Encoding (enkripsi) | 17,822 ms |
+| ECC ElGamal + Koblitz Encoding (dekripsi) | 8,812 ms |
+
+**Keterangan pengujian benchmark:**
+
+- Angka merupakan rata-rata dari tiga kali pemanggilan fungsi benchmark pada lingkungan eksekusi pengujian.
+- Lingkungan pengukuran: Linux x86-64, Python 3.13.5, dan 5 vCPU. Identitas model CPU tidak tersedia.
+- Hasil waktu dapat berubah mengikuti perangkat, versi pustaka, dan kondisi sistem. Oleh karena itu, angka tersebut merupakan hasil pengukuran pada lingkungan pengujian ini, bukan nilai performa tetap untuk semua perangkat.
+- Pada pengukuran ini, ECC menghasilkan ukuran *public key* dan tanda tangan yang lebih kecil. Waktu *key generation* dan *signing* ECC juga lebih rendah, sedangkan RSA menunjukkan waktu *verification* yang lebih rendah pada pengujian tersebut.
+- Implementasi ECC ElGamal dibuat dari awal menggunakan Python sehingga waktu enkripsi dan dekripsinya lebih tinggi dibandingkan operasi ECDH dan AES-GCM yang memanfaatkan pustaka kriptografi.
+
+### 5.4. Kesimpulan Hasil Pengujian
+
+Berdasarkan pengujian modul inti, ECC-Pay berhasil menjalankan proses registrasi, penerbitan slip, verifikasi tanda tangan HR, dekripsi data gaji, klaim, dan audit struk. Lima skenario serangan yang disimulasikan juga berhasil diblokir. Hasil benchmark memperlihatkan keunggulan ECC dalam ukuran kunci dan tanda tangan serta pada waktu *key generation* dan *signing* di lingkungan pengujian, meskipun RSA lebih cepat pada proses verifikasi dalam pengukuran tersebut.
+
+Hasil ini mendukung kelayakan ECC-Pay sebagai prototipe pembelajaran penerapan kriptografi pada sistem penggajian. Namun, pengujian antarmuka grafis secara menyeluruh dan pengujian keamanan tingkat produksi masih diperlukan sebelum sistem dapat diterapkan pada lingkungan operasional sebenarnya.
+
+*Catatan ruang lingkup: hasil pengujian fungsional dan simulasi serangan di atas berasal dari eksekusi modul inti aplikasi. Pengujian GUI dan animasi secara end-to-end tidak dilakukan pada lingkungan penyusunan laporan ini karena dependensi `customtkinter` tidak tersedia.*
