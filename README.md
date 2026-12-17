@@ -1,20 +1,39 @@
-# LAPORAN PROYEK ECC-Pay
-## Secure E-Payroll & Salary Claim System Berbasis Elliptic Curve Cryptography
+# Laporan Final Project Kriptografi
 
-**Mata Kuliah:** Kriptografi  
-**Nama Proyek:** ECC-Pay  
-**Bentuk Aplikasi:** Aplikasi desktop berbasis Python dengan antarmuka grafis  
+**Kelas:** Kriptografi A
+**Nama Program:** ECC-Pay Secure E-Payroll & Salary.
+**Detail Program:** Pembagian Slip Gaji dari HRD ke Karyawan yang terenkripsi   
 **Algoritma Utama:** Elliptic Curve Cryptography (ECC) pada kurva NIST P-256 (`secp256r1`)
 
 ---
 
-## 1. Nama Anggota
+## 1. Anggota Kelompok 6
 
-| No. | Nama Lengkap | NIM |
-|:---:|---|---|
-| 1 | [Nama Anggota 1] | [NIM] |
+| Nama | NRP |
+|:---:|:---:|
+| Nabilah Anindya Paramesti | 5027241006 |
+| Imam Mahmud Dalil Fauzan | 5027241100 |
+| Naufal Ardhana | 5027241118 |
 
-*Tambahkan baris sesuai dengan jumlah anggota kelompok.*
+### Screenshot Program
+
+<table>
+  <tr>
+    <td colspan="2" align="center"><img src="images/Picture2.png" alt="Screenshot 7"></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="images/Picture1.png" alt="Screenshot 1"></td>
+    <td align="center"><img src="images/Picture2.png" alt="Screenshot 7"></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="images/Picture3.png" alt="Screenshot 3"></td>
+    <td align="center"><img src="images/Picture4.png" alt="Screenshot 4"></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="images/Picture5.png" alt="Screenshot 5"></td>
+    <td align="center"><img src="images/Picture6.png" alt="Screenshot 6"></td>
+  </tr>
+</table>
 
 ---
 
