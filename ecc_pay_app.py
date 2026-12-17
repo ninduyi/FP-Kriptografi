@@ -1389,7 +1389,8 @@ class EccPayApp(ctk.CTk):
         w = min(1240, int(self.winfo_screenwidth() / sc) - 40)
         h = min(780, int(self.winfo_screenheight() / sc) - 90)
         self.geometry(f"{w}x{h}")
-        self.minsize(min(1100, w), min(660, h))
+        # Keep the window freely resizable; page content can scroll as needed.
+        self.minsize(640, 480)
 
         self.db = InMemoryDatabase()
         self.keystore = RamKeyStore()
@@ -1401,11 +1402,14 @@ class EccPayApp(ctk.CTk):
         self.header_phase = 0.0
         self.math_anim_job: Optional[str] = None
         self.attack_anim_job: Optional[str] = None
+        self._responsive_callbacks: List[Callable[[int], None]] = []
+        self._resize_job: Optional[str] = None
 
         self._configure_ttk_styles()
         self._build_layout()
         self._show_page("dashboard")
         self._animate_header_logo()
+        self.bind("<Configure>", self._on_window_resize, add="+")
 
     def _configure_ttk_styles(self) -> None:
         style = ttk.Style(self)
@@ -1424,13 +1428,14 @@ class EccPayApp(ctk.CTk):
         style.configure("Vertical.TScrollbar", background=COLORS["border"], troughcolor=COLORS["card"], borderwidth=0, arrowsize=12)
 
     def _build_layout(self) -> None:
-        shell = ctk.CTkFrame(self, fg_color="transparent")
-        shell.pack(fill="both", expand=True, padx=16, pady=16)
+        self.shell = ctk.CTkFrame(self, fg_color="transparent")
+        self.shell.pack(fill="both", expand=True, padx=16, pady=16)
 
         # ===== SIDEBAR: panel kaca melayang, sudut membulat =====
-        sidebar = ctk.CTkFrame(shell, width=256, corner_radius=32, fg_color=COLORS["sidebar"], border_width=1, border_color=COLORS["border"])
+        sidebar = ctk.CTkFrame(self.shell, width=256, corner_radius=32, fg_color=COLORS["sidebar"], border_width=1, border_color=COLORS["border"])
         sidebar.pack(side="left", fill="y", padx=(0, 16))
         sidebar.pack_propagate(False)
+        self.sidebar = sidebar
 
         brand = ctk.CTkFrame(sidebar, fg_color="transparent")
         brand.pack(fill="x", padx=20, pady=(22, 4))
@@ -1472,19 +1477,22 @@ class EccPayApp(ctk.CTk):
         ).pack(anchor="w", padx=18, pady=(0, 14))
 
         # ===== KOLOM KANAN: top bar pill + konten =====
-        main = ctk.CTkFrame(shell, fg_color="transparent")
+        main = ctk.CTkFrame(self.shell, fg_color="transparent")
         main.pack(side="left", fill="both", expand=True)
 
         topbar = ctk.CTkFrame(main, height=64, corner_radius=32, fg_color=COLORS["card"], border_width=1, border_color=COLORS["border"])
         topbar.pack(fill="x", pady=(0, 16))
         topbar.pack_propagate(False)
-        ctk.CTkLabel(
+        self.topbar = topbar
+        self.topbar_title = ctk.CTkLabel(
             topbar, text="Secure E-Payroll  •  P-256",
             font=ctk.CTkFont(UI_FONT, 12), text_color=COLORS["muted"],
-        ).pack(side="left", padx=26)
+        )
+        self.topbar_title.pack(side="left", padx=26)
 
         right_hdr = ctk.CTkFrame(topbar, fg_color="transparent")
         right_hdr.pack(side="right", padx=14)
+        self.right_hdr = right_hdr
         self.ram_pill = PillTag(
             right_hdr, text="RAM Keystore: 3 Users (0 Disk Files)", width=262, height=34, corner_radius=17,
             font=ctk.CTkFont(MONO_FONT, 11, "bold"), text_color=COLORS["bg"], fg_color=COLORS["green"],
@@ -1499,8 +1507,50 @@ class EccPayApp(ctk.CTk):
             padx=10, pady=5, command=self._reset_demo,
         ).pack(side="left", padx=(5, 0))
 
-        self.content = ctk.CTkFrame(main, fg_color="transparent")
+        self.content = ctk.CTkScrollableFrame(
+            main, fg_color="transparent", scrollbar_button_color=COLORS["border"],
+            scrollbar_button_hover_color=COLORS["green"],
+        )
         self.content.pack(fill="both", expand=True, padx=4)
+
+    def _on_window_resize(self, event: tk.Event) -> None:
+        if event.widget is not self:
+            return
+        if self._resize_job:
+            self.after_cancel(self._resize_job)
+        self._resize_job = self.after(80, self._apply_responsive_layout)
+
+    def _apply_responsive_layout(self) -> None:
+        self._resize_job = None
+        width = self.winfo_width()
+        compact = width < 980
+        very_compact = width < 780
+        self.sidebar.configure(width=190 if compact else 256)
+        self.topbar.configure(height=198 if very_compact else (106 if compact else 64))
+        self.topbar_title.pack_forget()
+        self.right_hdr.pack_forget()
+        for child in self.right_hdr.winfo_children():
+            child.pack_forget()
+        if compact:
+            self.topbar_title.pack(side="top", anchor="w", padx=20, pady=(10, 0))
+            self.right_hdr.pack(side="top", anchor="w", padx=12, pady=(3, 8))
+            if very_compact:
+                for child in self.right_hdr.winfo_children():
+                    child.pack(anchor="w", pady=2)
+            else:
+                for child in self.right_hdr.winfo_children():
+                    child.pack(side="left", padx=5)
+        else:
+            self.topbar_title.pack(side="left", padx=26)
+            self.right_hdr.pack(side="right", padx=14)
+            for child in self.right_hdr.winfo_children():
+                child.pack(side="left", padx=5)
+        for callback in tuple(self._responsive_callbacks):
+            callback(width)
+
+    def _register_responsive(self, callback: Callable[[int], None]) -> None:
+        self._responsive_callbacks.append(callback)
+        callback(self.winfo_width())
 
     def _animate_header_logo(self) -> None:
         if not self.winfo_exists():
@@ -1535,6 +1585,7 @@ class EccPayApp(ctk.CTk):
         messagebox.showinfo("Reset Berhasil", "Data demo & RAM Keystore berhasil di-reset.\nAkun siap pakai: hr_admin, andi, budi.")
 
     def _clear_content(self) -> None:
+        self._responsive_callbacks.clear()
         if self.math_anim_job:
             try:
                 self.after_cancel(self.math_anim_job)
@@ -1572,8 +1623,17 @@ class EccPayApp(ctk.CTk):
         pages[page_key]()
 
     def _page_header(self, title: str, subtitle: str) -> None:
-        tk.Label(self.content, text=title, font=(UI_FONT, 20, "bold"), fg=COLORS["text"], bg=COLORS["bg"]).pack(anchor="w")
-        tk.Label(self.content, text=subtitle, font=(UI_FONT, 10), fg=COLORS["muted"], bg=COLORS["bg"], justify="left", wraplength=900).pack(anchor="w", pady=(2, 14))
+        title_lbl = tk.Label(self.content, text=title, font=(UI_FONT, 20, "bold"), fg=COLORS["text"], bg=COLORS["bg"], justify="left")
+        title_lbl.pack(anchor="w")
+        subtitle_lbl = tk.Label(self.content, text=subtitle, font=(UI_FONT, 10), fg=COLORS["muted"], bg=COLORS["bg"], justify="left", wraplength=900)
+        subtitle_lbl.pack(anchor="w", pady=(2, 14))
+
+        def wrap_header(window_width: int) -> None:
+            available = max(300, window_width - (240 if window_width < 980 else 330))
+            title_lbl.configure(wraplength=available)
+            subtitle_lbl.configure(wraplength=available)
+
+        self._register_responsive(wrap_header)
 
     # -------------------------------------------------------------------------
     # PAGE 1: DASHBOARD & LIVE SQLITE INSPECTOR
@@ -1602,6 +1662,18 @@ class EccPayApp(ctk.CTk):
             ctk.CTkLabel(card, text=title, font=ctk.CTkFont(UI_FONT, 12, "bold"), text_color=fg).pack(anchor="w", padx=20, pady=(16, 0))
             ctk.CTkLabel(card, text=val, font=ctk.CTkFont(UI_FONT, 30, "bold"), text_color=fg).pack(anchor="w", padx=20)
             ctk.CTkLabel(card, text=sub, font=ctk.CTkFont(UI_FONT, 11), text_color=fg).pack(anchor="w", padx=20, pady=(0, 16))
+
+        def layout_kpis(window_width: int) -> None:
+            for child in kpi_frame.winfo_children():
+                child.pack_forget()
+            if window_width < 980:
+                for child in kpi_frame.winfo_children():
+                    child.pack(fill="x", padx=6, pady=3)
+            else:
+                for child in kpi_frame.winfo_children():
+                    child.pack(side="left", fill="x", expand=True, padx=6)
+
+        self._register_responsive(layout_kpis)
 
         insp_card = GlassCard(self.content, padx=14, pady=12)
         insp_card.pack(fill="both", expand=True)
@@ -1977,6 +2049,18 @@ class EccPayApp(ctk.CTk):
         right.pack(side="right", fill="both", padx=(8, 0))
         right.pack_propagate(False)
 
+        def layout_employee_split(window_width: int) -> None:
+            left.pack_forget()
+            right.pack_forget()
+            if window_width < 980:
+                left.pack(side="top", fill="both", expand=True, pady=(0, 8))
+                right.pack(side="top", fill="x", pady=(8, 0))
+            else:
+                left.pack(side="left", fill="both", expand=True, padx=(0, 8))
+                right.pack(side="right", fill="both", padx=(8, 0))
+
+        self._register_responsive(layout_employee_split)
+
         slip_box = tk.Frame(right, bg=COLORS["card"])
         slip_box.pack(fill="both", expand=True)
         tk.Label(slip_box, text="Pratinjau Slip Gaji Terverifikasi", font=(UI_FONT, 11, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).pack(anchor="w")
@@ -2152,6 +2236,18 @@ class EccPayApp(ctk.CTk):
         log_frame = GlassCard(split, padx=12, pady=10, width=400)
         log_frame.pack(side="right", fill="both", padx=(8, 0))
         log_frame.pack_propagate(False)
+
+        def layout_math_split(window_width: int) -> None:
+            c_frame.pack_forget()
+            log_frame.pack_forget()
+            if window_width < 980:
+                c_frame.pack(side="top", fill="both", expand=True, pady=(0, 8))
+                log_frame.pack(side="top", fill="both", expand=True, pady=(8, 0))
+            else:
+                c_frame.pack(side="left", fill="both", expand=True, padx=(0, 8))
+                log_frame.pack(side="right", fill="both", padx=(8, 0))
+
+        self._register_responsive(layout_math_split)
         tk.Label(log_frame, text="Trace Perhitungan Matematika", font=(UI_FONT, 10, "bold"), fg=COLORS["cyan"], bg=COLORS["card"]).pack(anchor="w", pady=(0, 6))
         log_txt = tk.Text(log_frame, bg=COLORS["card_alt"], fg=COLORS["text"], font=("Consolas", 9), relief="flat", wrap="word", bd=0, highlightthickness=0, padx=12, pady=10, insertbackground=COLORS["green"])
         log_txt.pack(fill="both", expand=True)
@@ -2277,6 +2373,8 @@ class EccPayApp(ctk.CTk):
         for text, bg, fg, cmd in btns:
             PillButton(ctrl, text=text, font=(UI_FONT, 8.5, "bold"), bg=bg, fg=fg, relief="flat", padx=11, pady=6, cursor="hand2", command=cmd).pack(side="left", padx=4)
 
+        # Recalculate coordinates whenever this responsive canvas changes size.
+        canvas.bind("<Configure>", lambda _event: draw_base_grid(), add="+")
         self.after(80, draw_base_grid)
         log_write("Klik salah satu tombol di atas untuk memutar animasi titik kurva eliptik E(F_97) atau validasi silang NIST P-256.")
 
